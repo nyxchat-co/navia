@@ -29,29 +29,29 @@ serde.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 did-peer = "0.7.5"
-affinidi-did-common = "0.1.4"
+affinidi-did-common = "0.6.5"
 affinidi-did-key = "0.1.4"
 # affinidi-did-common 0.1.4 derives serde on a struct holding url::Url without asking for url's
 # serde feature (see navia-core/Cargo.toml). Built on its own, this crate needs the same line.
 url = { version = "2.5.9", features = ["serde"] }
-base64 = "0.22"
+base64 = "0.23"
 bs58 = "0.5"
-p256 = "0.13"
-p384 = "0.13"
-aes-gcm = "0.10"
-hkdf = "0.12"
+p256 = "0.14"
+p384 = "0.14"
+aes-gcm = "0.11"
+hkdf = "0.13"
 # The inviter tag of an invite (src/vault/keys.rs): HMAC-SHA256 under a key derived from the invite secret.
-hmac = "0.12"
+hmac = "0.13"
 subtle = "2"
 # The browser-side export (src/export.rs). No default features: no armor, async, plugin, ssh or
 # web-sys; checked to build for wasm32-unknown-unknown and to run in Chrome.
 age = { version = "0.12.1", default-features = false }
-sha2 = "0.10"
-x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+sha2 = "0.11"
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 # The operator's signing key (src/vault.rs): a pure function of the stored X25519 secret. 2.x, the
 # line the wasm tree already holds, on the same curve25519-dalek 4.1 as x25519-dalek. `zeroize`
 # makes a SigningKey wipe its seed on drop.
-ed25519-dalek = { version = "2", features = ["zeroize"] }
+ed25519-dalek = { version = "3", features = ["zeroize"] }
 # The browser's entropy and clock-free UUIDs. The `js` features live here and nowhere else:
 # enabling them in navia-didcomm would put wasm-bindgen into the Android and server locks.
 getrandom = { version = "0.2", features = ["js"] }
