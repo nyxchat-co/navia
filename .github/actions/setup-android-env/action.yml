@@ -1,0 +1,95 @@
+name: 'Setup Android Environment'
+description: 'Setup Android SDK, NDK, and dependencies'
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup JDK
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+    
+    - name: Install system dependencies
+      shell: bash
+      run: |
+        # Install required system packages (Linux only)
+        if command -v apt-get >/dev/null 2>&1; then
+          dpkg -s build-essential libssl-dev pkg-config unzip >/dev/null 2>&1 \
+            || { sudo apt-get update -q; sudo apt-get install -y build-essential libssl-dev pkg-config unzip; }
+        else
+          echo "Non-Linux system detected - skipping apt-get dependencies"
+        fi
+    
+    # Our own runners carry the SDK in ANDROID_HOME and the NDK in ANDROID_NDK_HOME, at these versions and with the
+    # licences the company accepted
+    - name: Setup Android SDK
+      if: runner.environment == 'github-hosted'
+      # v4 skips the legacy 'tools' package (v3's default) that Google removed from the SDK repo on 2026-09-17.
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+    
+    - name: Install Android SDK build-tools
+      shell: bash
+      run: |
+        # Verify ANDROID_HOME is set
+        if [ -z "$ANDROID_HOME" ]; then
+          echo "❌ ERROR: ANDROID_HOME not set"
+          exit 1
+        fi
+        
+        [ -d "$ANDROID_HOME/build-tools/34.0.0" ] || sdkmanager --install "build-tools;34.0.0"
+        echo "$ANDROID_HOME/build-tools/34.0.0" >> $GITHUB_PATH
+        
+        # Verify installation
+        if [ ! -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
+          echo "❌ ERROR: Build tools installation failed"
+          exit 1
+        fi
+    
+    - name: Setup Android NDK
+      if: runner.environment == 'github-hosted'
+      uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+      with:
+        ndk-version: r28c
+        add-to-path: true
+      id: setup-ndk
+    
+    - name: Set Android NDK environment
+      shell: bash
+      run: |
+        NDK_PATH="${{ steps.setup-ndk.outputs.ndk-path }}"
+        NDK_PATH="${NDK_PATH:-$ANDROID_NDK_HOME}"
+        
+        # Verify NDK installation
+        if [ ! -d "$NDK_PATH" ]; then
+          echo "❌ ERROR: NDK not found at $NDK_PATH"
+          exit 1
+        fi
+        grep -q '^Pkg.Revision = 28\.2\.' "$NDK_PATH/source.properties" || { echo "❌ ERROR: $NDK_PATH is not r28c"; exit 1; }
+        
+        echo "ANDROID_NDK_HOME=$NDK_PATH" >> $GITHUB_ENV
+        echo "ANDROID_NDK_ROOT=$NDK_PATH" >> $GITHUB_ENV
+        
+        # Detect platform for NDK toolchain path
+        if [ "$(uname)" = "Darwin" ]; then
+          NDK_TOOLCHAIN_PATH="$NDK_PATH/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+        else
+          NDK_TOOLCHAIN_PATH="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        fi
+        
+        if [ -d "$NDK_TOOLCHAIN_PATH" ]; then
+          echo "$NDK_TOOLCHAIN_PATH" >> $GITHUB_PATH
+          echo "✅ NDK toolchain added to PATH: $NDK_TOOLCHAIN_PATH"
+        else
+          echo "⚠️  NDK toolchain not found at expected path: $NDK_TOOLCHAIN_PATH"
+        fi
+    
+    - name: Cache Gradle
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+          android/.gradle
+        key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-

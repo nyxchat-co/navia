@@ -1,0 +1,90 @@
+[package]
+name = "navia-core"
+version = "6.8.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[[example]]
+name = "message_flow"
+path = "../../examples/basic/message_flow.rs"
+
+[[example]]
+name = "storage_operations"
+path = "../../examples/basic/storage_operations.rs"
+
+[[example]]
+name = "error_handling"
+path = "../../examples/advanced/error_handling.rs"
+
+[[example]]
+name = "storage_traits"
+path = "../../examples/advanced/storage_traits.rs"
+
+[[example]]
+name = "complete_api"
+path = "../../examples/advanced/complete_api.rs"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+uniffi.workspace = true
+navia-didcomm.workspace = true
+navia-messaging.workspace = true
+navia-ratchet = { path = "../navia-ratchet" }
+navia-diag = { path = "../navia-diag" }
+askar-storage.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+did-peer.workspace = true
+affinidi-did-resolver-cache-sdk.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+sha2 = "0.10"
+# The call ring token (core/call_token.rs): X25519 between two pairwise DIDs, then HKDF-SHA-256.
+# The same lines as navia-wasm.
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+hkdf = "0.12"
+bs58 = "0.5"
+zeroize.workspace = true
+argon2.workspace = true
+once_cell = "1.21.3"
+parking_lot = "0.12.4"
+# affinidi-did-common 0.1.4 derives serde on a struct holding url::Url without asking
+# for url's serde feature. url up to 2.5.7 had it always on; 2.5.9 (the RUSTSEC-2026-0592
+# fix) made it opt-in, so ask for it here until affinidi-did-common does.
+url = { version = "2.5.9", features = ["serde"] }
+# Privacy Pass tokens (core/pay): RFC 9474 blind RSA, the keys document's Ed25519 signature and
+# its JCS form. blind-rsa-signatures pulls rsa 0.10, so it brings its own RustCrypto line.
+blind-rsa-signatures = { version = "0.19.0", default-features = false }
+ed25519-dalek = "2"
+serde_json_canonicalizer = "0.3.1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false }
+
+# Only for the vendored-openssl feature; the version is the one native-tls already resolves.
+openssl = { version = "0.10", optional = true }
+
+[features]
+cli = ["uniffi/cli"]
+# Builds OpenSSL from source and links it statically. On Linux desktops reqwest's native-tls would
+# otherwise link the system libssl.so.3, which the user may not have (scripts/build-for-desktop.sh
+# turns this on for the Linux targets). Android already vendors it; macOS and Windows use the
+# system TLS.
+vendored-openssl = ["dep:openssl", "openssl/vendored"]
+
+[dev-dependencies]
+tempfile.workspace = true
+futures = "0.3.31"
+rusty-hook = "0.11.2"
+hex = "0.4"
+
+[lib]
+# cdylib: the Android libnavia_core.so. staticlib: the libnavia_core.a slices of
+# the iOS navia_coreFFI.xcframework (scripts/build-xcframework.sh).
+crate-type = ["cdylib", "staticlib", "lib"]

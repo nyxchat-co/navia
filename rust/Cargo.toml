@@ -1,0 +1,45 @@
+[workspace]
+members = ["navia-core", "navia-wasm", "navia-ratchet", "navia-diag"]
+# `cargo build` in rust/ and the Android and iOS scripts build navia-core only; navia-wasm is built
+# by name (rust/navia-wasm/build.sh), so its dependencies and features never merge into theirs.
+default-members = ["navia-core"]
+resolver = "2"
+
+[workspace.dependencies]
+uniffi = "0.28.2"
+# Using our fork with security fixes and quantum resistance
+navia-didcomm = { git = "https://github.com/nyxchat-co/navia-didcomm.git", tag = "v5.0.1" }
+navia-messaging = { git = "https://github.com/nyxchat-co/navia-didcomm.git", tag = "v5.0.1" }
+askar-storage = { git = "https://github.com/openwallet-foundation/askar.git", tag = "v0.4.5" }
+async-trait = "0.1.83"
+serde_json = "1.0.132"
+serde = { version = "1.0.214", features = ["derive"] }
+did-peer = "0.6.3"
+affinidi-did-resolver-cache-sdk = "0.8.57"
+thiserror = "2.0.6"
+tokio = { version = "1.47", features = ["rt", "rt-multi-thread", "macros"] }
+tempfile = "3.8"
+argon2 = { version = "0.5", features = ["zeroize"] }
+zeroize = { version = "1.7", features = ["derive"] }
+
+# The WASM build of navia-wasm (rust/navia-wasm/build.sh). A profile of its own, so the size
+# tuning (and no unwinding) never reaches the Android and iOS builds of navia-core. wasm-pack
+# ignores [package.metadata.wasm-pack.profile.*] for a custom profile, so wasm-opt runs with its
+# default -O after opt-level = "z"; -Oz would save another 1.2%.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# Argon2 at the web app's parameters (64 MiB, 3 passes) is slow without optimisation, and the tests
+# (native and wasm-pack test, both unoptimised) derive keys at them. Only this one package, and
+# argon2 is not in navia-core's tree.
+[profile.dev.package.argon2]
+opt-level = 3
+
+# The same for the age export's scrypt (navia-wasm): its floor is N = 2^15 (32 MiB), which the
+# tests (native and wasm-pack test, both unoptimised) run at, and age's decryptor runs again.
+[profile.dev.package.scrypt]
+opt-level = 3

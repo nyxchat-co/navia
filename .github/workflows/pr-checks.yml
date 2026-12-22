@@ -1,0 +1,122 @@
+name: PR Checks
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'rust-tor/**'
+      - 'rust-call/**'
+      - 'go-pt/**'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'scripts/gen-third-party-notices.sh'
+      - 'scripts/notices/**'
+      - '.github/workflows/pr-checks.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-dependencies:
+    name: Check Dependencies
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+      
+      # rust-call patches three crates; cargo metadata needs them unpacked (no libwebrtc download).
+      - name: Unpack the patched crates of rust-call
+        run: rust-call/scripts/vendor.sh --crates-only
+
+      # A crate counts when none of its alternatives ("MIT OR GPL-3.0") is free of these licences. One that names only a
+      # licence file is the business of the third-party notices, which know it by name.
+      - name: Check the licences of the dependencies
+        run: |
+          bad=$(for workspace in rust rust-tor rust-call; do
+            cargo metadata --locked --format-version 1 --manifest-path "$workspace/Cargo.toml" | jq -r '
+              .packages[]
+              | select(.source != null and (.source | contains("github.com/nyxchat-co/") | not))
+              | select((.license // .license_file // "none") | split(" OR ") | all(test("GPL|CC-BY-NC|^none$")))
+              | "\(.name) \(.version) - \(.license)"'
+          done | sort -u)
+          if [ -n "$bad" ]; then
+            echo "::error::Dependencies with a licence that does not fit, or none"
+            echo "$bad"
+            exit 1
+          fi
+
+  third-party-notices:
+    name: Third-party notices
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-pt
+
+      - name: Download the Go modules
+        run: cd go-pt && go mod download
+
+      # rust-call patches three crates; cargo metadata needs them unpacked (no libwebrtc download).
+      - name: Unpack the patched crates of rust-call
+        run: rust-call/scripts/vendor.sh --crates-only
+
+      - name: Check the committed notices
+        run: scripts/gen-third-party-notices.sh --check
+
+  check-unsafe:
+    name: Check Unsafe Code
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      
+      - name: Check for unsafe code
+        run: |
+          cd rust/navia-core
+          
+          # Count unsafe blocks
+          UNSAFE_COUNT=$(grep -r "unsafe" --include="*.rs" src/ | wc -l)
+          
+          if [ $UNSAFE_COUNT -gt 0 ]; then
+            echo "::warning::Found $UNSAFE_COUNT uses of 'unsafe' keyword"
+            echo "Unsafe code locations:"
+            grep -rn "unsafe" --include="*.rs" src/
+          fi
+
+  check-todos:
+    name: Check TODOs
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      
+      - name: Check for TODOs
+        run: |
+          cd rust/navia-core
+          
+          # Find TODOs in code
+          TODO_COUNT=$(grep -rE "(TODO|FIXME|HACK|XXX)" --include="*.rs" src/ | wc -l)
+          
+          if [ $TODO_COUNT -gt 0 ]; then
+            echo "::warning::Found $TODO_COUNT TODO/FIXME/HACK comments"
+            echo "Please address these before merging:"
+            grep -rnE "(TODO|FIXME|HACK|XXX)" --include="*.rs" src/
+          fi

@@ -1,0 +1,3 @@
+# Set by scripts/vendor.sh, which verifies the download; the build never fetches libwebrtc itself.
+[env]
+LK_CUSTOM_WEBRTC = { value = "vendor/webrtc/current", relative = true }

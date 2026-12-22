@@ -1,0 +1,33 @@
+[package]
+name = "navia-ratchet"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Pairwise Olm (Double Ratchet) sessions for Navia: pure, synchronous, blob in / blob out"
+
+[features]
+default = []
+# Browser builds (navia-wasm): getrandom's JS backend.
+wasm = ["vodozemac/wasm_js"]
+
+[dependencies]
+vodozemac = { version = "=0.12.0", default-features = false, features = ["experimental-session-config", "low-level-api", "precomputed-tables"] }
+libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem768"] }
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+getrandom = "0.4.3"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+serde_json = { workspace = true }
+sha2 = { version = "0.11.0", features = ["zeroize"] }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+# The vector file (tests/vectors/ratchet-v3.json) is read and written by the tests only.
+serde = { workspace = true }
+# RustCrypto ML-KEM, for the cross-implementation test only.
+ml-kem = { version = "=0.2.3", features = ["deterministic"] }
+kem = "=0.3.0-pre.0"
+base64 = "0.22"
+proptest = "1"

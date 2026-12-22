@@ -1,0 +1,16 @@
+{
+  "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "group_did": "did:peer:2.Vz6MkgcallVector",
+  "join_token_hex": "4444a7cd68c79b59c8af9f1e819517ff70de03efdb50170e9dadf5c88316b643",
+  "room": "602c6d897b1fe5d5f1ef2c47b308b4b8",
+  "pid_key_hex": "e83403badcd33f21c63cff66ceb5ad599449886a067bd250f21dc073b162bb68",
+  "ratchet_salt_hex": "708cc3e66206053eec68e6f8e3245f87d96d6092760ebe54d7418cbc4c992200",
+  "pid_nonce_hex": "0102030405060708",
+  "pid": "0102030405060708c177130d0b4e0ba9",
+  "room_auth": "bj-wEX566NhLCdZPyTZVIKPMGSSYuApNx7Iz2iw2vt8",
+  "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "call_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "key_provider_bytes_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "ratchet_once_hex": "4973377cbdfa2770c9f48c7aff5755dfc38cfac2be450a379cf10cb2d6cc750f",
+  "key_message_json": "{\"t\":\"key\",\"call\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"pid\":\"0102030405060708c177130d0b4e0ba9\",\"i\":0,\"k\":\"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=\"}"
+}

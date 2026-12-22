@@ -1,0 +1,778 @@
+name: Release and Publish
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'rust/navia-core/Cargo.toml'
+  # Re-runs the release for the current main when a push run failed before tagging
+  workflow_dispatch:
+    inputs:
+      wasm_tag:
+        description: 'Only build and publish navia-wasm for this existing tag (vX.Y.Z), e.g. after a release failed past the tagging; leave empty for the normal release'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-and-publish:
+    if: github.repository == 'nyxchat-co/navia' && inputs.wasm_tag == ''
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    outputs:
+      tag_created: ${{ steps.check_tag.outputs.EXISTS == 'false' }}
+      validation_run_id: ${{ steps.validation_run.outputs.RUN_ID }}
+    steps:
+      - name: Free up disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          sudo apt-get clean
+          df -h
+      
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      - name: Get version from Cargo.toml
+        id: get_version
+        run: |
+          # Verify Cargo.lock exists
+          if [ ! -f rust/Cargo.lock ]; then
+            echo "❌ ERROR: rust/Cargo.lock not found - run 'cargo build' locally first"
+            exit 1
+          fi
+          
+          VERSION=$(grep -E '^version = ' rust/navia-core/Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=v$VERSION" >> $GITHUB_OUTPUT
+          echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "Detected version: v$VERSION"
+
+      - name: Check if tag exists
+        id: check_tag
+        run: |
+          if git rev-parse "${{ steps.get_version.outputs.VERSION }}" >/dev/null 2>&1; then
+            echo "EXISTS=true" >> $GITHUB_OUTPUT
+            echo "⚠️  Tag ${{ steps.get_version.outputs.VERSION }} already exists - skipping release"
+            echo "If you need to re-release, delete the tag first with:"
+            echo "  git tag -d ${{ steps.get_version.outputs.VERSION }}"
+            echo "  git push origin :refs/tags/${{ steps.get_version.outputs.VERSION }}"
+          else
+            echo "EXISTS=false" >> $GITHUB_OUTPUT
+            echo "✅ Tag ${{ steps.get_version.outputs.VERSION }} does not exist - proceeding with release"
+          fi
+
+      # The binaries and Kotlin bindings this release publishes are the ones PR Validation built for this very commit
+      # (a run by hand on main) or for the head of the pull request that produced it, never those of whichever
+      # validation run finished last: another PR validated after this one would otherwise ship its code under this
+      # version. Only a run with all_platforms holds the macOS, iOS and Windows binaries. This runs before the tag is
+      # pushed, and checks every artifact, so a miss fails the release before anything is published.
+      - name: Find the validation run of this commit
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        id: validation_run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          fail() {
+            echo "::error title=No PR Validation artifacts for this release::$1"
+            exit 1
+          }
+          for tool in gh jq; do
+            command -v "$tool" >/dev/null || fail "$tool is not installed on this runner."
+          done
+
+          # The merged PR whose merge commit is this commit (merge, squash and rebase merges all set merge_commit_sha to
+          # it); its head has the code of this commit if main did not move in between, which the tree tells.
+          PULLS=$(gh api "repos/$REPO/commits/$RELEASE_SHA/pulls") \
+            || fail "Could not list the pull requests of $RELEASE_SHA."
+          SHAS=$RELEASE_SHA
+          PR_HEAD_SHA=$(jq -r --arg sha "$RELEASE_SHA" '
+            [ .[] | select(.merged_at != null and .merge_commit_sha == $sha) ]
+            | if length == 1 then .[0].head.sha else empty end' <<< "$PULLS")
+          if [ -n "$PR_HEAD_SHA" ]; then
+            tree() { gh api "repos/$REPO/git/commits/$1" --jq .tree.sha; }
+            if [ "$(tree "$PR_HEAD_SHA")" = "$(tree "$RELEASE_SHA")" ]; then
+              SHAS="$SHAS $PR_HEAD_SHA"
+            else
+              echo "The head $PR_HEAD_SHA of the pull request is not the code of $RELEASE_SHA; its runs do not count."
+            fi
+          fi
+
+          # Successful PR Validation runs of those commits, newest first; take the first that still holds every artifact
+          # this workflow downloads. Event and conclusion are filtered here, not by the API: its `status` filter reads a
+          # search index that can trail a run that finished minutes ago by hours, while `head_sha` alone is exact.
+          WANT='["android-lib-arm64-v8a", "android-lib-x86_64", "android-tor-lib-arm64-v8a", "android-tor-lib-x86_64",
+                 "android-pt-aar", "navia-core-kotlin", "navia-tor-kotlin", "navia-ios-spm", "navia-desktop-jar",
+                 "navia-natives-linux-x64", "navia-natives-linux-arm64", "navia-natives-macos-arm64",
+                 "navia-natives-macos-x64", "navia-natives-windows-x64", "navia-call-jar", "navia-call-linux-x64",
+                 "navia-call-linux-arm64", "navia-call-macos-arm64", "navia-call-macos-x64", "navia-call-windows-x64"]'
+          RUN_ID=""
+          for sha in $SHAS; do
+            RUNS=$(gh api -X GET "repos/$REPO/actions/workflows/pr-validation.yml/runs" \
+              -f head_sha="$sha" -f per_page=100) \
+              || fail "Could not list the PR Validation runs of $sha."
+            for id in $(jq -r '.workflow_runs
+                | map(select((.event == "pull_request" or .event == "workflow_dispatch") and .conclusion == "success"))
+                | sort_by(.created_at) | reverse | .[].id' <<< "$RUNS"); do
+              ARTIFACTS=$(gh api "repos/$REPO/actions/runs/$id/artifacts?per_page=100") \
+                || fail "Could not list the artifacts of PR Validation run $id."
+              MISSING=$(jq -r --argjson want "$WANT" '
+                $want - [ .artifacts[] | select(.expired == false) | .name ] | join(", ")' <<< "$ARTIFACTS")
+              if [ -z "$MISSING" ]; then
+                RUN_ID=$id
+                break 2
+              fi
+              echo "PR Validation run $id has no unexpired $MISSING"
+            done
+          done
+          if [ -z "$RUN_ID" ]; then
+            fail "No successful PR Validation run of $SHAS holds all the artifacts (they are kept 7 days). Start PR Validation by hand on this commit with all_platforms, wait for it to pass, then start this workflow by hand. No tag was pushed and nothing was published."
+          fi
+          echo "Using PR Validation run $RUN_ID: https://github.com/$REPO/actions/runs/$RUN_ID"
+          echo "RUN_ID=$RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download Android artifacts from PR validation
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ steps.validation_run.outputs.RUN_ID }}
+          name: android-lib-.*
+          name_is_regexp: true
+          path: ./android-artifacts/
+          if_no_artifact_found: fail
+
+      # navia-tor's libraries (libnavia_tor.so) go into the same AAR as navia-core's.
+      - name: Download navia-tor Android artifacts from PR validation
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ steps.validation_run.outputs.RUN_ID }}
+          name: android-tor-lib-.*
+          name_is_regexp: true
+          path: ./android-tor-artifacts/
+          if_no_artifact_found: fail
+
+      # go-pt's navia-pt.aar, released as its own asset (navia-pt-<version>.aar).
+      - name: Download navia-pt.aar from PR validation
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ steps.validation_run.outputs.RUN_ID }}
+          name: android-pt-aar
+          path: ./go-pt/build/android/
+          if_no_artifact_found: fail
+
+      # The Kotlin bindings (uniffi.navia_core, uniffi.navia_tor) generated by the build of the
+      # libraries above; the AAR carries them, built from the libraries and bindings of one run.
+      - name: Download the Kotlin bindings from PR validation
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ steps.validation_run.outputs.RUN_ID }}
+          name: navia-(core|tor)-kotlin
+          name_is_regexp: true
+          path: ./kotlin-artifacts/
+          if_no_artifact_found: fail
+
+      - name: Setup Android Environment
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: ./.github/actions/setup-android-env
+
+      - name: Setup Android artifacts and build AAR (minimal)
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          # Debug: Check what was actually downloaded
+          echo "=== Downloaded artifacts structure ==="
+          find android-artifacts -type f -name "*.so" | head -20
+          ls -la android-artifacts/ || true
+          
+          # Create directory structure
+          mkdir -p android/src/main/jniLibs/arm64-v8a
+          mkdir -p android/src/main/jniLibs/x86_64
+          
+          # Copy individual matrix artifacts to correct locations
+          find android-artifacts -name "libnavia_core.so" | while read lib; do
+            echo "Found library: $lib"
+            if [[ "$lib" == *"arm64-v8a"* ]]; then
+              echo "Copying to arm64-v8a..."
+              cp "$lib" android/src/main/jniLibs/arm64-v8a/
+            elif [[ "$lib" == *"x86_64"* ]]; then
+              echo "Copying to x86_64..."
+              cp "$lib" android/src/main/jniLibs/x86_64/
+            fi
+          done
+          
+          find android-tor-artifacts -name "libnavia_tor.so" | while read lib; do
+            echo "Found library: $lib"
+            if [[ "$lib" == *"arm64-v8a"* ]]; then
+              cp "$lib" android/src/main/jniLibs/arm64-v8a/
+            elif [[ "$lib" == *"x86_64"* ]]; then
+              cp "$lib" android/src/main/jniLibs/x86_64/
+            fi
+          done
+
+          # The bindings go where the build scripts write them (gitignored)
+          for pkg in navia_core navia_tor; do
+            src=$(find kotlin-artifacts -type f -name "$pkg.kt")
+            if [ "$(echo "$src" | grep -c .)" != 1 ]; then
+              echo "::error::the navia-${pkg#navia_}-kotlin artifact does not hold exactly one $pkg.kt"
+              exit 1
+            fi
+            mkdir -p "android/src/main/java/uniffi/$pkg"
+            cp "$src" "android/src/main/java/uniffi/$pkg/"
+          done
+
+          # Verify libraries are in place
+          echo "=== Libraries after setup ==="
+          ls -la android/src/main/jniLibs/*/
+          for abi in arm64-v8a x86_64; do
+            for lib in libnavia_core.so libnavia_tor.so; do
+              if [ ! -f "android/src/main/jniLibs/$abi/$lib" ]; then
+                echo "::error::$lib for $abi is missing from the PR validation artifacts"
+                exit 1
+              fi
+            done
+          done
+          
+          # Build ONLY the AAR with pre-built libraries (skip Rust entirely)
+          cd android
+          ./gradlew assembleRelease -x buildRustLibraries -x buildTorLibraries --no-daemon --quiet
+          cd ..
+          
+          # What publish sends: the AAR carries both binding sets, so apps add no copies.
+          unzip -p android/build/outputs/aar/navia-release.aar classes.jar > classes.jar
+          for pkg in navia_core navia_tor; do
+            if ! unzip -l classes.jar | grep -q "uniffi/$pkg/"; then
+              echo "::error::classes.jar in the AAR has no uniffi/$pkg classes"
+              exit 1
+            fi
+          done
+
+          echo "✅ Android artifacts positioned and minimal AAR built"
+
+      - name: Verify 16KB alignment
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          echo "Verifying 16KB alignment for Android 15+ compatibility..."
+          ./scripts/verify-16kb-alignment.sh android/src/main/jniLibs/arm64-v8a/libnavia_core.so
+
+      - name: Verify navia-core exports no SQLite symbols
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: ./scripts/verify-no-sqlite-symbols.sh android/src/main/jniLibs/arm64-v8a/libnavia_core.so android/src/main/jniLibs/x86_64/libnavia_core.so
+
+      # The libraries about to be published: 16 KB alignment, stripped, size budget, UniFFI exports.
+      - name: Verify navia-tor libraries
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          for abi in arm64-v8a x86_64; do
+            ./scripts/verify-tor-android-lib.sh "android/src/main/jniLibs/$abi/libnavia_tor.so" "$abi"
+          done
+
+      # The AAR about to be published, not the build input: every libgojni.so inside it.
+      - name: Verify navia-pt libraries
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          aar=go-pt/build/android/navia-pt.aar
+          for abi in arm64-v8a x86_64; do
+            unzip -p "$aar" "jni/$abi/libgojni.so" > "libgojni-$abi.so"
+            ./scripts/verify-pt-android-lib.sh "libgojni-$abi.so" "$abi"
+          done
+
+      - name: Stage the Android release assets
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        env:
+          RAW_VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
+        run: |
+          mkdir -p release-assets
+          cp android/build/outputs/aar/navia-release.aar "release-assets/navia-$RAW_VERSION.aar"
+          cp go-pt/build/android/navia-pt.aar "release-assets/navia-pt-$RAW_VERSION.aar"
+          cp THIRD_PARTY_NOTICES.md release-assets/THIRD_PARTY_NOTICES.md
+          cp go-pt/LICENSES.md release-assets/go-pt-LICENSES.md
+          cp go-pt/LICENSE-TEXTS.txt release-assets/go-pt-LICENSE-TEXTS.txt
+          ls -la release-assets
+
+      - name: Create and push tag
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          
+          # Create annotated tag with commit message as annotation
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          git tag -a "${{ steps.get_version.outputs.VERSION }}" -m "$COMMIT_MSG"
+          
+          git push origin "${{ steps.get_version.outputs.VERSION }}"
+          
+          echo "✅ Created and pushed tag ${{ steps.get_version.outputs.VERSION }}"
+
+      - name: Build release artifacts
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        run: |
+          # Create artifacts directory and use cached Android artifacts
+          mkdir -p artifacts
+          
+          # Copy Android artifacts to release directory  
+          cp android/src/main/jniLibs/arm64-v8a/libnavia_core.so artifacts/ || true
+          cp android/src/main/jniLibs/x86_64/libnavia_core.so artifacts/libnavia_core_x86_64.so || true
+          cp android/src/main/jniLibs/arm64-v8a/libnavia_tor.so artifacts/ || true
+          cp android/src/main/jniLibs/x86_64/libnavia_tor.so artifacts/libnavia_tor_x86_64.so || true
+          
+          # Create archive
+          cd artifacts
+          tar -czf navia-core-${{ steps.get_version.outputs.RAW_VERSION }}.tar.gz *
+
+      - name: Create GitHub Release
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        id: create_release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.get_version.outputs.VERSION }}
+          name: Release ${{ steps.get_version.outputs.VERSION }}
+          body: |
+            ## Changes in this release
+            
+            ${{ github.event.head_commit.message }}
+            
+            ### Installation
+            
+            #### Android
+            The AARs are assets of this release; there is no package registry. Add the release download URL as a repository for the `com.nyx` group in `settings.gradle.kts`:
+            ```kotlin
+            dependencyResolutionManagement {
+                repositories {
+                    exclusiveContent {
+                        forRepository {
+                            ivy {
+                                name = "NaviaReleases"
+                                url = uri("https://github.com/nyxchat-co/navia/releases/download")
+                                patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+                                metadataSources { artifact() }
+                            }
+                        }
+                        filter { includeGroup("com.nyx") }
+                    }
+                }
+            }
+            ```
+            and the dependencies in your module's `build.gradle.kts`:
+            ```kotlin
+            dependencies {
+                implementation("com.nyx:navia:${{ steps.get_version.outputs.RAW_VERSION }}@aar")
+                implementation("net.java.dev.jna:jna:5.17.0@aar")
+            }
+            ```
+            The AARs have no POM, so an app declares JNA, the Kotlin standard library and coroutines itself. `SHA256SUMS` lists the SHA-256 of every asset of this release; pin it with Gradle dependency verification.
+
+            The AAR also carries `libnavia_tor.so` (navia-tor, anonymous whistles) for arm64-v8a and x86_64, and the Kotlin bindings of both libraries (`uniffi.navia_core`, `uniffi.navia_tor`).
+
+            The Snowflake and webtunnel transports are a separate artifact, from the same repository and at the same version (go-pt, built with gomobile; an app can hold one gomobile library):
+            ```kotlin
+            dependencies {
+                implementation("com.nyx:navia-pt:${{ steps.get_version.outputs.RAW_VERSION }}@aar")
+            }
+            ```
+
+            #### iOS
+            
+            Swift Package Manager, iOS 17.0+ (`arm64` devices and Apple Silicon simulators). The release assets hold `navia_coreFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip` (the static XCFramework), its SwiftPM checksum `navia_coreFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip.checksum`, and `navia_core-${{ steps.get_version.outputs.RAW_VERSION }}.swift`, the Swift bindings generated from the same build. navia-tor comes the same way, as the dynamic `navia_torFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip`, its `.zip.checksum` and `navia_tor-${{ steps.get_version.outputs.RAW_VERSION }}.swift`. The pluggable transports (go-pt) are the static `NaviaPT.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip` and its `.zip.checksum`; they have no Swift file and are not a target of the Swift package. Use the zip and the Swift file of one release together; [Installation in the iOS Integration Guide](https://github.com/nyxchat-co/navia/blob/${{ steps.get_version.outputs.VERSION }}/docs/IOS_INTEGRATION.md#installation) shows the package that wraps them.
+            
+            #### Desktop (JVM)
+            `navia-desktop-${{ steps.get_version.outputs.RAW_VERSION }}.jar` holds the Kotlin bindings of both libraries (`uniffi.navia_core`, `uniffi.navia_tor`) for the JVM; add JNA 5.17.0 and kotlinx-coroutines yourself. The native libraries are one zip per platform, `navia-natives-<os>-<arch>-${{ steps.get_version.outputs.RAW_VERSION }}.zip` for `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` and `linux-arm64`: `libnavia_core` and `libnavia_tor`, the pluggable-transport child process `nyx-pt` (Snowflake and webtunnel), `SHA256SUMS` and the licence texts. Load the libraries by path (`jna.library.path`); `nyx-pt` prints one line with its two loopback ports and ends when its stdin closes.
+
+            The call library is apart, because it carries libwebrtc: `navia-call-${{ steps.get_version.outputs.RAW_VERSION }}.jar` holds `uniffi.navia_call` (1:1 calls with ICE and relay-only, group calls on a LiveKit SFU with per-frame encryption, screen and window sharing, camera, microphone and speaker selection; VP8, VP9 and AV1 only, never H.264) and `navia-call-<os>-<arch>-${{ steps.get_version.outputs.RAW_VERSION }}.zip` holds `libnavia_call`, `SHA256SUMS` and the licence texts, for the same five platforms.
+
+            ---
+            #### Notices and checksums
+            `THIRD_PARTY_NOTICES.md`, `go-pt-LICENSES.md` and `go-pt-LICENSE-TEXTS.txt` list the third-party code inside the binaries. `SHA256SUMS` covers every asset of this release.
+
+            ---
+            *This release was automatically created when the version was bumped in Cargo.toml*
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            ./artifacts/navia-core-${{ steps.get_version.outputs.RAW_VERSION }}.tar.gz
+            ./release-assets/navia-${{ steps.get_version.outputs.RAW_VERSION }}.aar
+            ./release-assets/navia-pt-${{ steps.get_version.outputs.RAW_VERSION }}.aar
+            ./release-assets/THIRD_PARTY_NOTICES.md
+            ./release-assets/go-pt-LICENSES.md
+            ./release-assets/go-pt-LICENSE-TEXTS.txt
+
+  # iOS assets: the static navia_coreFFI.xcframework zip, its SwiftPM checksum
+  # and the Swift bindings generated from the same build, navia_torFFI the same way, and the
+  # NaviaPT.xcframework zip with its checksum
+  ios-release:
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 20
+    needs: release-and-publish
+    if: github.repository == 'nyxchat-co/navia' && needs.release-and-publish.outputs.tag_created == 'true'
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      
+      - name: Get version from Cargo.toml
+        id: get_version
+        run: |
+          VERSION=$(grep -E '^version = ' rust/navia-core/Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=v$VERSION" >> $GITHUB_OUTPUT
+          echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "Detected version: v$VERSION"
+
+      # The same PR Validation run the Android binaries came from; the
+      # release-and-publish job picked it and checked this artifact exists.
+      - name: Download navia-ios-spm from PR validation
+        if: needs.release-and-publish.outputs.tag_created == 'true'
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
+          name: navia-ios-spm
+          path: ./ios-artifacts/
+          if_no_artifact_found: fail
+
+      - name: Stage the iOS release assets
+        if: needs.release-and-publish.outputs.tag_created == 'true'
+        env:
+          RAW_VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
+        run: |
+          fail() {
+            echo "::error title=Incomplete navia-ios-spm artifact::$1"
+            exit 1
+          }
+          for name in navia_coreFFI.xcframework.zip navia_coreFFI.xcframework.zip.checksum navia_core.swift navia_torFFI.xcframework.zip navia_torFFI.xcframework.zip.checksum navia_tor.swift NaviaPT.xcframework.zip NaviaPT.xcframework.zip.checksum; do
+            COUNT=$(find ios-artifacts -type f -name "$name" | grep -c . || true)
+            [ "$COUNT" = 1 ] || fail "navia-ios-spm holds $COUNT files named $name, expected 1."
+          done
+          ZIP=$(find ios-artifacts -type f -name navia_coreFFI.xcframework.zip)
+          CHECKSUM=$(find ios-artifacts -type f -name navia_coreFFI.xcframework.zip.checksum)
+          SWIFT=$(find ios-artifacts -type f -name navia_core.swift)
+
+          # The SwiftPM checksum of a binary target is the SHA-256 of its zip.
+          if [ "$(sha256sum "$ZIP" | cut -d' ' -f1)" != "$(tr -d '[:space:]' < "$CHECKSUM")" ]; then
+            fail "navia_coreFFI.xcframework.zip.checksum does not match the zip."
+          fi
+
+          TOR_ZIP=$(find ios-artifacts -type f -name navia_torFFI.xcframework.zip)
+          TOR_CHECKSUM=$(find ios-artifacts -type f -name navia_torFFI.xcframework.zip.checksum)
+          TOR_SWIFT=$(find ios-artifacts -type f -name navia_tor.swift)
+          if [ "$(sha256sum "$TOR_ZIP" | cut -d' ' -f1)" != "$(tr -d '[:space:]' < "$TOR_CHECKSUM")" ]; then
+            fail "navia_torFFI.xcframework.zip.checksum does not match the zip."
+          fi
+
+          PT_ZIP=$(find ios-artifacts -type f -name NaviaPT.xcframework.zip)
+          PT_CHECKSUM=$(find ios-artifacts -type f -name NaviaPT.xcframework.zip.checksum)
+          if [ "$(sha256sum "$PT_ZIP" | cut -d' ' -f1)" != "$(tr -d '[:space:]' < "$PT_CHECKSUM")" ]; then
+            fail "NaviaPT.xcframework.zip.checksum does not match the zip."
+          fi
+
+          mkdir -p ios-release
+          cp "$ZIP" "ios-release/navia_coreFFI.xcframework-$RAW_VERSION.zip"
+          cp "$CHECKSUM" "ios-release/navia_coreFFI.xcframework-$RAW_VERSION.zip.checksum"
+          cp "$SWIFT" "ios-release/navia_core-$RAW_VERSION.swift"
+          cp "$TOR_ZIP" "ios-release/navia_torFFI.xcframework-$RAW_VERSION.zip"
+          cp "$TOR_CHECKSUM" "ios-release/navia_torFFI.xcframework-$RAW_VERSION.zip.checksum"
+          cp "$TOR_SWIFT" "ios-release/navia_tor-$RAW_VERSION.swift"
+          cp "$PT_ZIP" "ios-release/NaviaPT.xcframework-$RAW_VERSION.zip"
+          cp "$PT_CHECKSUM" "ios-release/NaviaPT.xcframework-$RAW_VERSION.zip.checksum"
+          ls -la ios-release
+
+      - name: Upload the iOS assets to the release
+        if: needs.release-and-publish.outputs.tag_created == 'true'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.get_version.outputs.VERSION }}
+          fail_on_unmatched_files: true
+          files: |
+            ./ios-release/navia_coreFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./ios-release/navia_coreFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip.checksum
+            ./ios-release/navia_core-${{ steps.get_version.outputs.RAW_VERSION }}.swift
+            ./ios-release/navia_torFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./ios-release/navia_torFFI.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip.checksum
+            ./ios-release/navia_tor-${{ steps.get_version.outputs.RAW_VERSION }}.swift
+            ./ios-release/NaviaPT.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./ios-release/NaviaPT.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip.checksum
+
+  # Desktop assets: navia-desktop-<version>.jar and the five navia-natives zips, from the same PR
+  # Validation run as the Android and iOS binaries. Each zip carries its own SHA256SUMS and is
+  # checked against its .sha256 file before it is attached.
+  desktop-release:
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 20
+    needs: release-and-publish
+    if: github.repository == 'nyxchat-co/navia' && needs.release-and-publish.outputs.tag_created == 'true'
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Get version from Cargo.toml
+        id: get_version
+        run: |
+          VERSION=$(grep -E '^version = ' rust/navia-core/Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=v$VERSION" >> $GITHUB_OUTPUT
+          echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Download the desktop jar from PR validation
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
+          name: navia-desktop-jar
+          path: ./desktop-artifacts/
+          if_no_artifact_found: fail
+
+      - name: Download the desktop natives from PR validation
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
+          name: navia-natives-.*
+          name_is_regexp: true
+          path: ./desktop-artifacts/
+          if_no_artifact_found: fail
+
+      - name: Download the call library from PR validation
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          workflow: pr-validation.yml
+          run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
+          name: navia-call-.*
+          name_is_regexp: true
+          path: ./desktop-artifacts/
+          if_no_artifact_found: fail
+
+      - name: Stage the desktop release assets
+        env:
+          RAW_VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
+        run: |
+          fail() {
+            echo "::error title=Incomplete desktop artifacts::$1"
+            exit 1
+          }
+          mkdir -p desktop-release
+          JAR="navia-desktop-$RAW_VERSION.jar"
+          [ "$(find desktop-artifacts -type f -name "$JAR" | grep -c .)" = 1 ] || fail "expected exactly one $JAR in the validation run (is the version of Cargo.toml the one it built?)"
+          cp "$(find desktop-artifacts -type f -name "$JAR")" "desktop-release/$JAR"
+          for platform in macos-arm64 macos-x64 windows-x64 linux-x64 linux-arm64; do
+            ZIP="navia-natives-$platform-$RAW_VERSION.zip"
+            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the validation run"
+            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the validation run"
+            cp "$(find desktop-artifacts -type f -name "$ZIP")" "desktop-release/$ZIP"
+            cp "$(find desktop-artifacts -type f -name "$ZIP.sha256")" "desktop-release/$ZIP.sha256"
+            (cd desktop-release && sha256sum -c "$ZIP.sha256") || fail "$ZIP does not match its .sha256 file"
+            scripts/verify-desktop-natives.sh "$platform" "desktop-release/$ZIP" || fail "$ZIP failed the architecture, glibc or checksum checks"
+            LIST=$(unzip -l "desktop-release/$ZIP")
+            grep -q -E 'nyx-pt(\.exe)?$' <<< "$LIST" || fail "$ZIP has no nyx-pt"
+            grep -q SHA256SUMS <<< "$LIST" || fail "$ZIP has no SHA256SUMS"
+          done
+          LIST=$(unzip -l "desktop-release/$JAR")
+          grep -q 'uniffi/navia_core/' <<< "$LIST" || fail "$JAR has no uniffi.navia_core classes"
+          grep -q 'uniffi/navia_tor/' <<< "$LIST" || fail "$JAR has no uniffi.navia_tor classes"
+          CALL_JAR="navia-call-$RAW_VERSION.jar"
+          [ "$(find desktop-artifacts -type f -name "$CALL_JAR" | grep -c .)" = 1 ] || fail "expected exactly one $CALL_JAR in the validation run"
+          cp "$(find desktop-artifacts -type f -name "$CALL_JAR")" "desktop-release/$CALL_JAR"
+          grep -q 'uniffi/navia_call/' <<< "$(unzip -l "desktop-release/$CALL_JAR")" || fail "$CALL_JAR has no uniffi.navia_call classes"
+          for platform in macos-arm64 macos-x64 windows-x64 linux-x64 linux-arm64; do
+            ZIP="navia-call-$platform-$RAW_VERSION.zip"
+            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the validation run"
+            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the validation run"
+            cp "$(find desktop-artifacts -type f -name "$ZIP")" "desktop-release/$ZIP"
+            cp "$(find desktop-artifacts -type f -name "$ZIP.sha256")" "desktop-release/$ZIP.sha256"
+            (cd desktop-release && sha256sum -c "$ZIP.sha256") || fail "$ZIP does not match its .sha256 file"
+            scripts/verify-desktop-natives.sh "$platform" "desktop-release/$ZIP" || fail "$ZIP failed the architecture, glibc or checksum checks"
+            grep -q 'libwebrtc-LICENSE.md' <<< "$(unzip -l "desktop-release/$ZIP")" || fail "$ZIP has no libwebrtc licence"
+          done
+          ls -la desktop-release
+
+      - name: Upload the desktop assets to the release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.get_version.outputs.VERSION }}
+          fail_on_unmatched_files: true
+          files: |
+            ./desktop-release/navia-desktop-${{ steps.get_version.outputs.RAW_VERSION }}.jar
+            ./desktop-release/navia-natives-macos-arm64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-natives-macos-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-natives-windows-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-natives-linux-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-natives-linux-arm64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-call-${{ steps.get_version.outputs.RAW_VERSION }}.jar
+            ./desktop-release/navia-call-macos-arm64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-call-macos-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-call-windows-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-call-linux-x64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+            ./desktop-release/navia-call-linux-arm64-${{ steps.get_version.outputs.RAW_VERSION }}.zip
+
+  # navia-wasm (the operator web's browser build) at the tag this release just made, or at
+  # `wasm_tag` of a manual run. Two jobs: the build runs the toolchain with a read-only token; the
+  # publish job holds the write permissions and runs no Rust. A failure in either fails the run, so
+  # the release is not done without the package. Both are safe to re-run: the release assets are
+  # overwritten.
+  wasm-build:
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    needs: release-and-publish
+    if: ${{ github.repository == 'nyxchat-co/navia' && !cancelled() && (needs.release-and-publish.outputs.tag_created == 'true' || inputs.wasm_tag != '') }}
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.VERSION }}
+      version: ${{ steps.version.outputs.RAW_VERSION }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the version and check out its tag
+        id: version
+        env:
+          WASM_TAG: ${{ inputs.wasm_tag }}
+        run: |
+          if [ -n "$WASM_TAG" ]; then
+            [[ "$WASM_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "wasm_tag must be vX.Y.Z"; exit 1; }
+            VERSION=${WASM_TAG#v}
+          else
+            VERSION=$(grep -E '^version = ' rust/navia-core/Cargo.toml | cut -d'"' -f2)
+          fi
+          echo "VERSION=v$VERSION" >> $GITHUB_OUTPUT
+          echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
+          # The tag the release job pushed, not whatever main is by now.
+          git checkout "v$VERSION"
+
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      # build.sh runs the module in Node
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+
+      # The versions come from build.sh, which pins them.
+      - name: Install the pinned toolchain
+        run: |
+          RUST_VERSION=$(sed -n 's/^RUST_VERSION=//p' rust/navia-wasm/build.sh)
+          WASM_PACK_VERSION=$(sed -n 's/^WASM_PACK_VERSION=//p' rust/navia-wasm/build.sh)
+          [ -n "$RUST_VERSION" ] && [ -n "$WASM_PACK_VERSION" ] || { echo "build.sh pins no toolchain"; exit 1; }
+          rustup toolchain install "$RUST_VERSION" --profile minimal -t wasm32-unknown-unknown
+          cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+
+      - name: Build navia-wasm
+        run: rust/navia-wasm/build.sh
+
+      - name: Package
+        run: rust/navia-wasm/package.sh "${{ steps.version.outputs.RAW_VERSION }}"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-wasm-release
+          path: |
+            rust/navia-wasm/dist/navia-wasm-${{ steps.version.outputs.RAW_VERSION }}.tgz
+            rust/navia-wasm/dist/navia-wasm-${{ steps.version.outputs.RAW_VERSION }}.sha384
+          if-no-files-found: error
+
+  wasm-publish:
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 10
+    needs: wasm-build
+    # A wasm-only dispatch skips release-and-publish; without this the implicit success() skips us too
+    if: ${{ github.repository == 'nyxchat-co/navia' && !cancelled() && needs.wasm-build.result == 'success' }}
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: navia-wasm-release
+          path: wasm-release
+
+      # A re-run replaces same-name assets (softprops overwrites them).
+      - name: Attach the tarball and digests to the release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ needs.wasm-build.outputs.tag }}
+          fail_on_unmatched_files: true
+          files: |
+            wasm-release/navia-wasm-${{ needs.wasm-build.outputs.version }}.tgz
+            wasm-release/navia-wasm-${{ needs.wasm-build.outputs.version }}.sha384
+
+  # SHA256SUMS over every asset of the release, attached last. Re-running replaces it.
+  checksums:
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 20
+    needs: [release-and-publish, ios-release, desktop-release, wasm-build, wasm-publish]
+    if: ${{ github.repository == 'nyxchat-co/navia' && !cancelled() && needs.wasm-publish.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.ios-release.result) && contains(fromJSON('["success", "skipped"]'), needs.desktop-release.result) }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.wasm-build.outputs.tag }}
+      VERSION: ${{ needs.wasm-build.outputs.version }}
+    steps:
+      - name: Write and attach SHA256SUMS
+        run: |
+          mkdir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets --pattern '*' --skip-existing
+          rm -f assets/SHA256SUMS
+          for name in "navia-$VERSION.aar" "navia-pt-$VERSION.aar" \
+                      "navia_coreFFI.xcframework-$VERSION.zip" "navia_torFFI.xcframework-$VERSION.zip" \
+                      "NaviaPT.xcframework-$VERSION.zip" "navia-wasm-$VERSION.tgz" \
+                      "navia-desktop-$VERSION.jar" "navia-natives-macos-arm64-$VERSION.zip" \
+                      "navia-natives-macos-x64-$VERSION.zip" "navia-natives-windows-x64-$VERSION.zip" \
+                      "navia-natives-linux-x64-$VERSION.zip" "navia-natives-linux-arm64-$VERSION.zip" \
+                      "navia-call-$VERSION.jar" "navia-call-macos-arm64-$VERSION.zip" \
+                      "navia-call-macos-x64-$VERSION.zip" "navia-call-windows-x64-$VERSION.zip" \
+                      "navia-call-linux-x64-$VERSION.zip" "navia-call-linux-arm64-$VERSION.zip" \
+                      THIRD_PARTY_NOTICES.md go-pt-LICENSES.md go-pt-LICENSE-TEXTS.txt; do
+            [ -f "assets/$name" ] || { echo "::error::release $TAG lacks the asset $name"; exit 1; }
+          done
+          (cd assets && sha256sum -- * > ../SHA256SUMS)
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

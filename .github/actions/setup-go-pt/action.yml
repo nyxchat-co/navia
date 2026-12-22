@@ -1,0 +1,25 @@
+name: 'Setup Go for go-pt'
+description: 'Go at the exact version go-pt is built and measured with, with the module cache keyed on go-pt/go.sum'
+runs:
+  using: 'composite'
+  steps:
+    # An exact version, not go-version-file: the sizes and size budgets of the gomobile libraries
+    # are those of this toolchain. Raise it here and in go-pt/go.mod together.
+    - name: Setup Go
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      with:
+        go-version: '1.27.4'
+        check-latest: false
+        cache-dependency-path: go-pt/go.sum
+
+    - name: Check the toolchain against go-pt/go.mod
+      shell: bash
+      run: |
+        want=$(awk '$1 == "go" { print $2 }' go-pt/go.mod)
+        have=$(go env GOVERSION)
+        if [ "go$want" != "$have" ]; then
+          echo "::error::go-pt/go.mod wants go $want but the runner has $have; keep .github/actions/setup-go-pt in step with go.mod"
+          exit 1
+        fi
+        # gomobile and gobind are installed by the build scripts at this x/mobile version.
+        (cd go-pt && go list -m golang.org/x/mobile)

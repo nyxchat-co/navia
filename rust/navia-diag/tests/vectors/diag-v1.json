@@ -1,0 +1,187 @@
+{
+ "version": 1,
+ "generated_by": "Python hashlib and string formatting, not the Rust code under test; the sealed length is the age v1 layout worked out by hand: 22 + 2 x 98 + 48 header bytes, 16 nonce bytes, 2 x (65536 + 16) chunk bytes",
+ "report_len": 131072,
+ "ciphertext_len": 131386,
+ "lines": [
+  {
+   "code": "app.start",
+   "fields": {
+    "cold": 1,
+    "locked": 0
+   },
+   "frames": [],
+   "n": 0,
+   "t_in": 1765540800,
+   "since_prev_ms": 0,
+   "run": 0,
+   "line": "{\"v\":1,\"n\":0,\"t\":1765540800,\"d\":0,\"r\":0,\"c\":\"app.start\",\"f\":{\"cold\":1,\"locked\":0}}"
+  },
+  {
+   "code": "ws.close",
+   "fields": {
+    "close": 1006,
+    "by": 1
+   },
+   "frames": [],
+   "n": 412,
+   "t_in": 1765541399,
+   "since_prev_ms": 12000,
+   "run": 7,
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1}}"
+  },
+  {
+   "code": "tor.bootstrap",
+   "fields": {
+    "pct": 100,
+    "transport": 2
+   },
+   "frames": [],
+   "n": 1,
+   "t_in": 1765541400,
+   "since_prev_ms": 600000,
+   "run": 0,
+   "line": "{\"v\":1,\"n\":1,\"t\":1765541400,\"d\":7,\"r\":0,\"c\":\"tor.bootstrap\",\"f\":{\"pct\":100,\"transport\":2}}"
+  },
+  {
+   "code": "blob.up",
+   "fields": {
+    "outcome": 3,
+    "status": 413,
+    "size": 20
+   },
+   "frames": [],
+   "n": 2,
+   "t_in": 1765542000,
+   "since_prev_ms": 9,
+   "run": 1,
+   "line": "{\"v\":1,\"n\":2,\"t\":1765542000,\"d\":0,\"r\":1,\"c\":\"blob.up\",\"f\":{\"outcome\":3,\"status\":413,\"size\":20}}"
+  },
+  {
+   "code": "crash.jvm",
+   "fields": {},
+   "frames": [
+    "com.nyx.nyxchat.data.A.run:41",
+    "java.lang.Thread.run:1012"
+   ],
+   "n": 3,
+   "t_in": 1765542601,
+   "since_prev_ms": 300000,
+   "run": 2,
+   "line": "{\"v\":1,\"n\":3,\"t\":1765542600,\"d\":6,\"r\":2,\"c\":\"crash.jvm\",\"f\":{},\"st\":[\"com.nyx.nyxchat.data.A.run:41\",\"java.lang.Thread.run:1012\"]}"
+  },
+  {
+   "code": "diag.dropped",
+   "fields": {
+    "count": 65535
+   },
+   "frames": [],
+   "n": 4,
+   "t_in": 1765543200,
+   "since_prev_ms": 599999,
+   "run": 2,
+   "line": "{\"v\":1,\"n\":4,\"t\":1765543200,\"d\":6,\"r\":2,\"c\":\"diag.dropped\",\"f\":{\"count\":65535}}"
+  }
+ ],
+ "refused": [
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.closed\",\"f\":{\"close\":1006,\"by\":1}}",
+   "why": "unknown code"
+  },
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":\"1\"}}",
+   "why": "string value"
+  },
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"by\":1,\"close\":1006}}",
+   "why": "fields out of order"
+  },
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1,\"ip\":1}}",
+   "why": "extra key"
+  },
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540801,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1}}",
+   "why": "time not a multiple of 600"
+  },
+  {
+   "line": "{\"v\":1,\"n\":0,\"t\":1765540800,\"d\":0,\"r\":0,\"c\":\"ws.open\",\"f\":{\"cold\":1,\"locked\":0}}",
+   "why": "fields of another code"
+  },
+  {
+   "line": "{\"v\":1,\"n\":3,\"t\":1765542600,\"d\":6,\"r\":2,\"c\":\"ws.open\",\"f\":{},\"st\":[\"com.nyx.nyxchat.data.A.run:41\",\"java.lang.Thread.run:1012\"]}",
+   "why": "stack on a code with none"
+  },
+  {
+   "line": "{\"v\":1,\"n\":3,\"t\":1765542600,\"d\":6,\"r\":2,\"c\":\"crash.jvm\",\"f\":{},\"st\":[\"com.nyx.nyxchat.data.A.run:41\",\"java.lang.Thread run\"]}",
+   "why": "space in a frame"
+  },
+  {
+   "line": "java.lang.IllegalStateException: no such did:peer:2.abc",
+   "why": "free text"
+  },
+  {
+   "line": "{\"v\":1,\"n\":412,\"t\":1765540800,\"d\":4,\"r\":7,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1}} ",
+   "why": "trailing space"
+  }
+ ],
+ "pow": [
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "diag:ABCDE12345",
+   "bits": 0,
+   "n_min": 0,
+   "digest_hex": "7a6a50e3b88bea4d28d7542d4c44aefcf2fa4ab5ad0885f12f7f407273ff99ac"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "diag:ABCDE12345",
+   "bits": 8,
+   "n_min": 409,
+   "digest_hex": "00a79aeef573eccf004ea5034ed78c7c3c64d6fa515d8dbd9c07b8f55ca8fecd"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "diag:ABCDE12345",
+   "bits": 12,
+   "n_min": 1899,
+   "digest_hex": "000cf46a5da21559228b28780a93ec70bc768a8078287b55ef5b6c2a0da8f58d"
+  },
+  {
+   "nonce_hex": "ffeeddccbbaa99887766554433221100",
+   "did": "diag:0123456789",
+   "bits": 14,
+   "n_min": 6896,
+   "digest_hex": "0001b170da501bbdf7ed7183119e51535d520e88cff108a2f195912a79fd59ab"
+  },
+  {
+   "nonce_hex": "ffeeddccbbaa99887766554433221100",
+   "did": "diag:0123456789",
+   "bits": 16,
+   "n_min": 222509,
+   "digest_hex": "00008e4cff2e0413bd5c5cb9885bea1101c30852291413845fbe630fcffd9ad1"
+  }
+ ],
+ "seal": {
+  "meta": {
+   "platform": 1,
+   "build": 412,
+   "os": 15,
+   "level": 1,
+   "dropped": 5
+  },
+  "id": "7ZK3M9Q0AB",
+  "input": [
+   "{\"v\":1,\"n\":90,\"t\":1765540800,\"d\":0,\"r\":41,\"c\":\"app.start\",\"f\":{\"cold\":1,\"locked\":0}}",
+   "not a line",
+   "{\"v\":1,\"n\":91,\"t\":1765540800,\"d\":3,\"r\":41,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1}}",
+   "{\"v\":1,\"n\":92,\"t\":1765541400,\"d\":4,\"r\":77,\"c\":\"crash.native\",\"f\":{\"kind\":11},\"st\":[\"libnavia_core.so+0x1a2b3c\",\"libc.so+0x4f10\"]}",
+   "{\"v\":1,\"n\":93,\"t\":1765541400,\"d\":4,\"r\":77,\"c\":\"ws.gone\",\"f\":{\"close\":1006,\"by\":1}}"
+  ],
+  "events": 3,
+  "dropped": 7,
+  "plaintext_len": 131072,
+  "plaintext_sha256": "b7e1eed85d1443a5dd2f4e099335cea1b3fb77b5a3e6a843c2165d2b99c38854",
+  "first_rows": "{\"v\":1,\"id\":\"7ZK3M9Q0AB\",\"platform\":1,\"build\":412,\"navia\":\"6.4.0\",\"os\":15,\"level\":1,\"events\":3,\"dropped\":7}\n{\"v\":1,\"n\":0,\"t\":1765540800,\"d\":0,\"r\":0,\"c\":\"app.start\",\"f\":{\"cold\":1,\"locked\":0}}\n{\"v\":1,\"n\":1,\"t\":1765540800,\"d\":3,\"r\":0,\"c\":\"ws.close\",\"f\":{\"close\":1006,\"by\":1}}\n{\"v\":1,\"n\":2,\"t\":1765541400,\"d\":4,\"r\":1,\"c\":\"crash.native\",\"f\":{\"kind\":11},\"st\":[\"libnavia_core.so+0x1a2b3c\",\"libc.so+0x4f10\"]}"
+ }
+}

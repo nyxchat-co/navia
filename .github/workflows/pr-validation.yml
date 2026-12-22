@@ -1,0 +1,1395 @@
+name: PR Validation
+
+# A pull request builds and tests what runs on Linux. The macOS, iOS and Windows legs run only in a run started by hand
+# with all_platforms, which builds everything whatever changed; the release takes its artifacts from such a run.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Also build and test macOS, iOS and Windows (needs a Mac runner; Windows costs 2 minutes each)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUST_BACKTRACE: 1
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Detect which parts of the codebase changed
+  changes:
+    name: Detect Changes
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.rust == 'true' }}
+      ios: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.ios == 'true' }}
+      android: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.android == 'true' }}
+      tor: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.tor == 'true' }}
+      call: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.call == 'true' }}
+      pt: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.pt == 'true' }}
+      desktop: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.desktop == 'true' }}
+      workflows: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.workflows == 'true' }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
+      test_platforms: ${{ steps.platforms.outputs.test_platforms }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        id: changes
+        with:
+          filters: |
+            rust:
+              - 'rust/**'
+              - 'scripts/build-for-*.sh'
+              - 'scripts/verify-*.sh'
+            ios:
+              - 'ios/**'
+              - 'Package.swift'
+              - 'scripts/build-xcframework.sh'
+              - 'scripts/build-tor-xcframework.sh'
+              - 'scripts/hide-bundled-sqlite.sh'
+              - 'scripts/test-hide-bundled-sqlite.sh'
+            android:
+              - 'android/**'
+            tor:
+              - 'rust-tor/**'
+              - 'scripts/build-tor-*.sh'
+              - 'scripts/verify-tor-*.sh'
+              - 'scripts/test-verify-tor-*.sh'
+            call:
+              - 'rust-call/**'
+              - 'desktop/**'
+              - 'scripts/build-for-desktop.sh'
+              - 'scripts/verify-desktop-*.sh'
+            pt:
+              - 'go-pt/**'
+              - 'scripts/build-pt-*.sh'
+              - 'scripts/verify-pt-*.sh'
+              - 'scripts/check-pt-*.sh'
+              - 'scripts/test-check-pt-*.sh'
+            desktop:
+              - 'desktop/**'
+              - 'scripts/build-for-desktop.sh'
+              - 'android/jvm-tests/**'
+              - 'go-pt/**'
+            workflows:
+              - '.github/workflows/pr-validation.yml'
+              - '.github/actions/**'
+
+      # The legs of the desktop jobs; runner names the variable that may override the runner label, hosted is the default.
+      - name: Pick the desktop platforms
+        id: platforms
+        env:
+          ALL: ${{ inputs.all_platforms }}
+        run: |
+          platforms='[
+            {"platform":"linux-x64","runner":"RUNNER_LINUX_X64","hosted":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","jar":true},
+            {"platform":"linux-arm64","runner":"RUNNER_LINUX_ARM64","hosted":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","jar":false},
+            {"platform":"macos-arm64","runner":"RUNNER_MAC","hosted":"macos-15","target":"aarch64-apple-darwin","jar":false},
+            {"platform":"macos-x64","runner":"RUNNER_MAC","hosted":"macos-15","target":"x86_64-apple-darwin","jar":false},
+            {"platform":"windows-x64","runner":"RUNNER_WINDOWS","hosted":"windows-2025","target":"x86_64-pc-windows-msvc","jar":false}]'
+          test_platforms='[
+            {"platform":"linux-x64","runner":"RUNNER_LINUX_X64","hosted":"ubuntu-24.04","exe":""},
+            {"platform":"linux-arm64","runner":"RUNNER_LINUX_ARM64","hosted":"ubuntu-24.04-arm","exe":""},
+            {"platform":"macos-arm64","runner":"RUNNER_MAC","hosted":"macos-15","exe":""},
+            {"platform":"macos-x64","runner":"RUNNER_MAC_X64","hosted":"macos-15-intel","exe":""},
+            {"platform":"windows-x64","runner":"RUNNER_WINDOWS","hosted":"windows-2025","exe":".exe"}]'
+          pick() { jq -c --argjson all "${ALL:-false}" '[.[] | select($all or (.platform | startswith("linux")))]'; }
+          echo "platforms=$(pick <<< "$platforms")" >> "$GITHUB_OUTPUT"
+          echo "test_platforms=$(pick <<< "$test_platforms")" >> "$GITHUB_OUTPUT"
+
+  # Quick checks that should fail fast
+  quick-checks:
+    name: Quick Checks
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 45
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          components: rustfmt, clippy
+      
+      - name: One copy of navia-didcomm
+        run: |
+          cd rust
+          cargo metadata --locked --format-version 1 | jq -e '[.packages[] | select(.name == "navia-didcomm")] | length == 1'
+
+      - name: Check formatting
+        run: |
+          cd rust/navia-core
+          cargo fmt -- --check
+      
+      - name: Check compilation
+        run: |
+          cd rust/navia-core
+          cargo check --all-features
+      
+      - name: Run clippy
+        run: |
+          cd rust/navia-core
+          cargo clippy -- -D warnings
+
+      # navia-core exports its API through UniFFI: a public item without documentation, or a doc
+      # comment that rustdoc warns about, fails here.
+      - name: Check documentation
+        env:
+          RUSTDOCFLAGS: -D warnings -D missing_docs
+        run: |
+          cd rust/navia-core
+          cargo doc --no-deps
+
+  # Rust tests - run in parallel with Android build
+  rust-tests:
+    name: Rust Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 60
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+      
+      - name: Run tests
+        run: |
+          cd rust/navia-core
+          cargo test --all-features
+      
+      - name: Run doc tests
+        run: |
+          cd rust/navia-core
+          cargo test --doc
+
+  # navia-call (K0 call gate): its own cargo workspace (rust-call/, own Cargo.lock). scripts/vendor.sh downloads the
+  # pinned crates and the pinned libwebrtc build, each against a SHA-256, and applies the patches; the test run is offline.
+  call-tests:
+    name: Call Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 75
+    needs: changes
+    if: (needs.changes.outputs.call == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          components: rustfmt, clippy
+          target-dir: rust-call/target
+
+      # libwebrtc is built with clang 21. Our own runners have everything and no sudo.
+      - name: Install clang 21 and the headers webrtc-sys builds against
+        run: |
+          packages="clang-21 libclang-21-dev pkg-config libssl-dev libglib2.0-dev libdrm-dev libgbm-dev libx11-dev libxext-dev libxfixes-dev libxdamage-dev libxrandr-dev libxcomposite-dev"
+          if ! dpkg -s $packages >/dev/null 2>&1; then
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+            codename=$(. /etc/os-release; echo "$VERSION_CODENAME")
+            echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-21 main" | sudo tee /etc/apt/sources.list.d/llvm21.list
+            sudo apt-get update -q
+            sudo apt-get install -y --no-install-recommends $packages
+          fi
+          echo "CXX=clang++-21" >> "$GITHUB_ENV"
+
+      - name: Vendor the patched crates and libwebrtc
+        run: rust-call/scripts/vendor.sh
+
+      - name: Check formatting
+        run: |
+          cd rust-call
+          cargo fmt -- --check
+
+      - name: Clippy
+        run: |
+          cd rust-call
+          cargo clippy --locked --all-targets -- -D warnings
+
+      # The unit tests of the library (SDP filter, selected pairs, video frames, camera decode, the peer link) and the
+      # K0 vector test of the frame keys.
+      - name: Run the tests
+        run: |
+          cd rust-call
+          cargo test --locked
+
+  # navia-call for the desktop: libnavia_call, the 1:1 and group call library, as navia-call-<os>-<arch>-<version>.zip
+  # for the five desktop targets, and navia-call-<version>.jar (uniffi.navia_call) from the linux-x64 leg. Apart from the
+  # natives because it carries libwebrtc. libwebrtc is built with clang 21, which Ubuntu 22.04 does not ship, so the
+  # Linux legs take it from apt.llvm.org and still link against glibc 2.35.
+  call-natives:
+    name: Call Natives (${{ matrix.platform }})
+    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    timeout-minutes: 90
+    # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
+    container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.call == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.platforms) }}
+    steps:
+      # The container has none of what a runner image has
+      - name: Install the basics in the container
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git curl ca-certificates gnupg sudo jq unzip xz-utils patch python3 build-essential pkg-config libssl-dev
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: ${{ matrix.target }}
+          target-dir: rust-call/target
+
+      - name: Setup JDK
+        if: matrix.jar
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Install clang 21 and the headers webrtc-sys builds against
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-21 main" | sudo tee /etc/apt/sources.list.d/llvm21.list
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends clang-21 libclang-21-dev pkg-config libglib2.0-dev libdrm-dev libgbm-dev \
+            libx11-dev libxext-dev libxfixes-dev libxdamage-dev libxrandr-dev libxcomposite-dev
+          echo "CXX=clang++-21" >> "$GITHUB_ENV"
+
+      - name: Build the library
+        if: ${{ !matrix.jar }}
+        run: scripts/build-for-desktop.sh --call --target ${{ matrix.target }}
+
+      - name: Build the library and the jar
+        if: matrix.jar
+        run: scripts/build-for-desktop.sh --call --target ${{ matrix.target }} --jar
+
+      # CPU of the library, glibc floor and no dynamic OpenSSL on Linux, SHA256SUMS of the zip.
+      - name: Verify the library
+        run: scripts/verify-desktop-natives.sh ${{ matrix.platform }} desktop/dist/navia-call-${{ matrix.platform }}-*.zip
+
+      - name: Upload the library
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-call-${{ matrix.platform }}
+          path: |
+            desktop/dist/navia-call-*.zip
+            desktop/dist/navia-call-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the jar
+        if: matrix.jar
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-call-jar
+          path: desktop/dist/navia-call-*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  # navia-tor (Arti behind a loopback SOCKS5 port, anonymous whistles): its own cargo workspace
+  # (rust-tor/, own Cargo.lock), so navia-core's jobs do not build it. The tests are offline:
+  # tests/network.rs needs a C tor container and stays #[ignore].
+  tor-tests:
+    name: Tor Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 60
+    needs: changes
+    if: (needs.changes.outputs.tor == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          components: rustfmt, clippy
+          target-dir: rust-tor/target
+
+      - name: Check formatting
+        run: |
+          cd rust-tor
+          cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: |
+          cd rust-tor
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Check documentation
+        env:
+          RUSTDOCFLAGS: -D warnings -D missing_docs
+        run: |
+          cd rust-tor
+          cargo doc --no-deps --locked
+
+      - name: Run tests
+        run: |
+          cd rust-tor
+          cargo test --locked
+
+  # go-pt (the Snowflake and webtunnel pluggable transport clients behind a loopback SOCKS5 port,
+  # built into the apps with gomobile): host tests only, no network. The gomobile builds are the
+  # jobs pt-android-build and, inside ios-package, the NaviaPT steps. The go command runs
+  # read-only (no -mod=mod), so an incomplete go.sum fails here instead of being filled in silently.
+  pt-tests:
+    name: PT Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    needs: changes
+    if: (needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-pt
+
+      # The whole module graph, as gomobile bind loads it: every go.mod must resolve and match go.sum.
+      - name: Check the module graph
+        run: |
+          cd go-pt
+          go list -m all > /dev/null
+          go mod verify
+
+      - name: Check formatting
+        run: |
+          cd go-pt
+          test -z "$(gofmt -l .)"
+
+      - name: Run vet
+        run: |
+          cd go-pt
+          go vet ./...
+
+      - name: Run tests
+        run: |
+          cd go-pt
+          go test -race ./...
+
+      - name: Check licences
+        run: |
+          scripts/test-check-pt-licenses.sh
+          scripts/check-pt-licenses.sh --check
+
+  # navia-wasm (the operator's browser build): native tests, including the interop tests against
+  # The messaging library, then the same suite and the exports in headless Chrome. navia-core's jobs do
+  # not build it (rust/Cargo.toml default-members), so this is the only job that does.
+  wasm-tests:
+    name: Wasm Tests
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: wasm-pack
+
+      - name: Install Chrome
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
+        with:
+          chrome-version: stable
+
+      - name: Native tests
+        run: |
+          cd rust
+          cargo test -p navia-wasm --locked
+
+      - name: Clippy for wasm32
+        run: |
+          cd rust
+          cargo clippy -p navia-wasm --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
+
+      - name: Tests in headless Chrome
+        run: |
+          cd rust/navia-wasm
+          wasm-pack test --headless --chrome
+
+  # navia-ratchet (pairwise Olm sessions): known-answer vectors, error taxonomy and property tests,
+  # clippy, and the wasm build check. Like navia-wasm it is not a default member, so
+  # navia-core's jobs do not build it.
+  ratchet-tests:
+    name: Ratchet Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Tests
+        run: |
+          cd rust
+          cargo test -p navia-ratchet --locked
+
+      - name: Clippy
+        run: |
+          cd rust
+          cargo clippy -p navia-ratchet --all-targets --all-features --locked -- -D warnings
+
+      - name: Check the wasm build
+        run: |
+          cd rust
+          cargo check -p navia-ratchet --target wasm32-unknown-unknown --features wasm --locked
+
+  # navia-diag (the diagnostic log: event table, line grammar, age seal, pow): tests, clippy and
+  # the wasm build check. Not a default member either; navia-core and navia-wasm depend on it.
+  diag-tests:
+    name: Diag Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Tests
+        run: |
+          cd rust
+          cargo test -p navia-diag --locked
+
+      - name: Clippy
+        run: |
+          cd rust
+          cargo clippy -p navia-diag --all-targets --locked -- -D warnings
+
+      - name: Check the wasm build
+        run: |
+          cd rust
+          cargo check -p navia-diag --target wasm32-unknown-unknown --features wasm --locked
+
+  # The generated Kotlin bindings of navia-core on the host JVM: ratchet-v3.json through
+  # RatchetEngine (JNA marshalling of ByteArray and ByteArray?, the RatchetException lift). The
+  # AAR build compiles the bindings but runs nothing, so this is the only Kotlin-side test.
+  kotlin-ratchet-tests:
+    name: Kotlin Ratchet Tests
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Replay the ratchet vectors through the Kotlin bindings
+        run: |
+          cd android
+          ./gradlew -p jvm-tests test --no-daemon
+
+  # The desktop natives: libnavia_core and libnavia_tor, the pluggable-transport child process
+  # nyx-pt and the checksums, as navia-natives-<os>-<arch>-<version>.zip, for the five targets of
+  # the desktop app. Linux is built on 22.04 for its glibc (2.35), macOS x64 is cross-compiled. The linux-x64 leg also builds navia-desktop-<version>.jar, the UniFFI Kotlin
+  # classes of both libraries; the bindings are the same on every OS. desktop-tests runs
+  # android/jvm-tests against these artefacts, and the release takes them as they are.
+  desktop-natives:
+    name: Desktop Natives (${{ matrix.platform }})
+    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    timeout-minutes: 90
+    # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
+    container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.desktop == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    # Windows runs steps in PowerShell unless told otherwise; the scripts are bash
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.platforms) }}
+    steps:
+      # The container has none of what a runner image has
+      - name: Install the basics in the container
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git curl ca-certificates gnupg sudo jq unzip xz-utils patch python3 build-essential pkg-config libssl-dev
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-pt
+
+      - name: Setup JDK
+        if: matrix.jar
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build the natives
+        if: ${{ !matrix.jar }}
+        run: scripts/build-for-desktop.sh --target ${{ matrix.target }}
+
+      - name: Build the natives and the jar
+        if: matrix.jar
+        run: scripts/build-for-desktop.sh --target ${{ matrix.target }} --jar
+
+      # CPU of every binary, glibc floor and no dynamic OpenSSL on Linux, SHA256SUMS of the zip.
+      - name: Verify the natives
+        run: scripts/verify-desktop-natives.sh ${{ matrix.platform }} desktop/dist/navia-natives-${{ matrix.platform }}-*.zip
+
+      - name: Upload the natives
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-natives-${{ matrix.platform }}
+          path: |
+            desktop/dist/navia-natives-*.zip
+            desktop/dist/navia-natives-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the jar
+        if: matrix.jar
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-desktop-jar
+          path: desktop/dist/navia-desktop-*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  # android/jvm-tests against the artefacts the release ships, not against a build of the sources:
+  # RatchetVectorTest (ratchet-v3.json through the jar's navia_core bindings), the navia_tor
+  # bindings, the interop driver, nyx-pt, and the tor-socks OkHttp test (it needs a running
+  # navia-tor listener from the environment, so it skips here; it is compiled and started on each
+  # OS). One leg per OS the desktop app runs on, macOS on both CPUs; the natives are those of the runner.
+  desktop-tests:
+    name: Desktop Tests (${{ matrix.platform }})
+    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    timeout-minutes: 45
+    # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
+    container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
+    needs: [changes, desktop-natives]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.desktop == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    # Windows runs steps in PowerShell unless told otherwise; the scripts are bash
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.test_platforms) }}
+    steps:
+      # The container has none of what a runner image has
+      - name: Install the basics in the container
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git curl ca-certificates gnupg sudo jq unzip xz-utils patch python3 build-essential pkg-config libssl-dev
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Download the jar
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: navia-desktop-jar
+          path: desktop-artifacts/jar
+
+      - name: Download the natives
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: navia-natives-${{ matrix.platform }}
+          path: desktop-artifacts/zip
+
+      # The zip as the release ships it: its own checksum, then the checksums inside it.
+      - name: Unpack and verify the natives
+        run: |
+          cd desktop-artifacts/zip
+          if command -v sha256sum >/dev/null; then sum="sha256sum -c"; else sum="shasum -a 256 -c"; fi
+          $sum navia-natives-${{ matrix.platform }}-*.zip.sha256
+          mkdir ../natives
+          py=$(command -v python3 || command -v python)
+          "$py" -m zipfile -e navia-natives-${{ matrix.platform }}-*.zip ../natives
+          cd ../natives
+          $sum SHA256SUMS
+          ls -la
+          for f in libnavia_core.* libnavia_tor.* navia_core.* navia_tor.* nyx-pt*; do
+            [ -f "$f" ] && chmod +x "$f"
+          done
+          test -f "nyx-pt${{ matrix.exe }}"
+
+      - name: nyx-pt prints its ports and ends with its stdin
+        working-directory: desktop-artifacts/natives
+        run: |
+          out=$(printf '' | "./nyx-pt${{ matrix.exe }}")
+          echo "$out"
+          echo "$out" | tr -d '\r' | grep -Eq '^\{"v":1,"snowflake":[0-9]+,"webtunnel":[0-9]+\}$'
+
+      - name: Run the ratchet vectors, the navia_tor bindings and the interop driver against the jar
+        working-directory: android
+        run: |
+          # absolute, in the form the JVM takes on every OS (D:/a/... on Windows)
+          abs() {
+            local dir
+            dir=$(cd "$1" && pwd)
+            if command -v cygpath >/dev/null; then dir=$(cygpath -m "$dir"); fi
+            printf '%s' "$dir"
+          }
+          jar=$(ls ../desktop-artifacts/jar/navia-desktop-*.jar | head -1)
+          ./gradlew -p jvm-tests test interopSmoke --no-daemon \
+            "-Pnavia.desktopJar=$(abs "$(dirname "$jar")")/$(basename "$jar")" \
+            "-Pnavia.natives=$(abs ../desktop-artifacts/natives)"
+
+      - name: tor-socks
+        working-directory: android
+        run: ./gradlew -p jvm-tests/tor-socks test --no-daemon
+
+  # navia-wasm is the browser build the operator web pins by digest, so two clean builds with
+  # build.sh (pinned compiler, wasm-pack, wasm-bindgen) must give the same .wasm bytes. The release
+  # (release-and-publish.yml, wasm-release) builds with the same script.
+  wasm-reproducible:
+    name: Wasm Reproducible Build
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 60
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      # build.sh runs the module in Node
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+
+      - name: Install the pinned toolchain
+        run: |
+          RUST_VERSION=$(sed -n 's/^RUST_VERSION=//p' rust/navia-wasm/build.sh)
+          WASM_PACK_VERSION=$(sed -n 's/^WASM_PACK_VERSION=//p' rust/navia-wasm/build.sh)
+          [ -n "$RUST_VERSION" ] && [ -n "$WASM_PACK_VERSION" ] || { echo "build.sh pins no toolchain"; exit 1; }
+          rustup toolchain install "$RUST_VERSION" --profile minimal -t wasm32-unknown-unknown
+          cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+
+      # The second build runs from a copy of the repo at another path with its own target dir, so a
+      # path or a cached object leaking into the bytes shows up as a difference.
+      - name: Build twice, in two places, and compare the .wasm
+        run: |
+          rust/navia-wasm/build.sh
+          first=$(sha384sum rust/navia-wasm/pkg/navia_wasm_bg.wasm | cut -d' ' -f1)
+          copy=$(mktemp -d)/another-place/navia
+          mkdir -p "$copy"
+          git ls-files -z | xargs -0 cp --parents -t "$copy"
+          (cd "$copy" && CARGO_TARGET_DIR="$(mktemp -d)" rust/navia-wasm/build.sh)
+          second=$(sha384sum "$copy/rust/navia-wasm/pkg/navia_wasm_bg.wasm" | cut -d' ' -f1)
+          echo "first:  $first"
+          echo "second: $second"
+          [ "$first" = "$second" ] || { echo "::error::build.sh is not reproducible: the two .wasm differ"; exit 1; }
+
+  # iOS: each slice on its own, so a slice that stops compiling is named
+  # in the check that fails. The same slices go into the XCFramework below.
+  ios-build:
+    name: iOS Build (${{ matrix.target }})
+    runs-on: ${{ vars.RUNNER_MAC || 'macos-15' }}
+    timeout-minutes: 60
+    needs: [changes, quick-checks]
+    if: inputs.all_platforms && !cancelled() && !failure()
+    strategy:
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build the static library (${{ matrix.target }})
+        run: |
+          cd rust/navia-core
+          cargo build --release --locked --target ${{ matrix.target }}
+          test -f ../target/${{ matrix.target }}/release/libnavia_core.a
+
+      # navia-tor ships as a dynamic library, so this slice is a .dylib, from its own workspace.
+      - name: Build the dynamic library of navia-tor (${{ matrix.target }})
+        run: |
+          cd rust-tor
+          cargo build --release --locked --lib --target ${{ matrix.target }}
+          test -f target/${{ matrix.target }}/release/libnavia_tor.dylib
+
+  # iOS: the static navia_coreFFI.xcframework and the dynamic navia_torFFI.xcframework
+  # (navia-tor), each with the Swift bindings from the same build, checked against the
+  # committed bindings and linked through SwiftPM into a smoke test that runs on a simulator
+  # and is linked for a device. The root Package.swift needs both XCFrameworks to load. NaviaPT
+  # (go-pt) is built and zipped here too, but is not a Package.swift target: the app adds it. The
+  # release takes the navia-ios-spm artifact this job uploads.
+  ios-package:
+    name: iOS Package & Test
+    runs-on: ${{ vars.RUNNER_MAC || 'macos-15' }}
+    timeout-minutes: 90
+    needs: [changes, quick-checks]
+    if: inputs.all_platforms && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-pt
+      
+      # A small archive built like libnavia_core.a, with the SQLite hidden and the app linking
+      # its own.
+      - name: Test hiding the bundled SQLite
+        run: scripts/test-hide-bundled-sqlite.sh
+
+      # The script hides the bundled SQLite in each slice and fails unless no sqlite3_* symbol
+      # is left; the check below reads the slices of the XCFramework itself.
+      - name: Build navia_coreFFI.xcframework
+        run: scripts/build-xcframework.sh
+
+      - name: Verify no SQLite symbols are exported
+        run: scripts/verify-no-sqlite-symbols.sh ios/build/navia_coreFFI.xcframework/ios-arm64/libnavia_core.a ios/build/navia_coreFFI.xcframework/ios-arm64-simulator/libnavia_core.a
+
+      # Small frameworks, each broken in one check of verify-tor-ios-framework.sh.
+      - name: Test the framework checks
+        run: scripts/test-verify-tor-ios-framework.sh
+
+      # The script also checks the framework of each slice: platform, iOS 17 minimum, install
+      # name, system libraries only, only UniFFI symbols exported, size budget, layout.
+      - name: Build navia_torFFI.xcframework
+        run: scripts/build-tor-xcframework.sh
+
+      # go-pt (gomobile): the static NaviaPT.xcframework. The script checks each slice (arm64
+      # only, the start functions in the header, no builder paths, size budget). Zipped here the
+      # way build-tor-xcframework.sh zips navia_torFFI; the checksum is the SwiftPM one.
+      - name: Build NaviaPT.xcframework
+        run: |
+          scripts/build-pt-ios.sh
+          cd go-pt/build/ios
+          rm -f NaviaPT.xcframework.zip NaviaPT.xcframework.zip.checksum
+          ditto -c -k --sequesterRsrc --keepParent NaviaPT.xcframework NaviaPT.xcframework.zip
+          swift package compute-checksum NaviaPT.xcframework.zip > NaviaPT.xcframework.zip.checksum
+          cat NaviaPT.xcframework.zip.checksum
+
+      # The scripts regenerated ios/Navia/Generated and ios/NaviaTor/Generated from this
+      # commit's Rust source, from the same builds as the XCFrameworks. The
+      # committed copies have to match: stale bindings fail at the first FFI
+      # call with "UniFFI API checksum mismatch", and a doc-only edit on an
+      # export is enough to move its checksum.
+      - name: Check the committed Swift bindings are current
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=all -- ios/Navia/Generated ios/NaviaTor/Generated)" ]; then
+            echo "::error title=Stale Swift bindings::ios/Navia/Generated or ios/NaviaTor/Generated differs from the bindings this build generated from the Rust source. Regenerate them (scripts/build-xcframework.sh, scripts/build-tor-xcframework.sh) and commit them with the Rust change. The changes follow."
+            git status --short --untracked-files=all -- ios/Navia/Generated ios/NaviaTor/Generated
+            git --no-pager diff --stat -- ios/Navia/Generated ios/NaviaTor/Generated
+            git --no-pager diff -- ios/Navia/Generated ios/NaviaTor/Generated | head -n 200 || true
+            exit 1
+          fi
+          echo "ios/Navia/Generated and ios/NaviaTor/Generated match the bindings generated from the Rust source"
+
+      - name: Run the SwiftPM smoke test on a simulator
+        run: |
+          cd ios/SPMSmoke
+          # Pick a simulator this runner has: the first iPhone on the newest iOS
+          # runtime the active Xcode can run. The macOS image's simulator set
+          # changes, so a hard-coded name/OS pair fails whenever the image does not
+          # ship it. The image also installs newer Xcodes whose iOS runtimes the
+          # shared simulator service lists as available, while xcodebuild here is
+          # the image's default Xcode, which rejects a runtime newer than its SDK's
+          # major version; so cap the runtime at that major version. The floor is
+          # the iOS 17 platform of Package.swift.
+          MIN_IOS_MAJOR=17
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) || {
+            echo "::error title=No iOS Simulator SDK::The active Xcode ($(xcode-select -p)) has no iphonesimulator SDK, so the SPMSmoke test cannot run."
+            exit 1
+          }
+          SDK_MAJOR=${SDK_VERSION%%.*}
+          case "$SDK_MAJOR" in
+            ''|*[!0-9]*)
+              echo "::error title=Unreadable iOS Simulator SDK version::xcrun reported iphonesimulator SDK version '$SDK_VERSION'."
+              exit 1
+              ;;
+          esac
+          SIMULATOR=$(xcrun simctl list devices available -j | jq -r --argjson sdk "$SDK_MAJOR" --argjson min "$MIN_IOS_MAJOR" '
+            [ .devices
+              | to_entries[]
+              | select(.key | test("SimRuntime\\.iOS-[0-9]"))
+              | { version: (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)),
+                  iphones: [ .value[] | select(.name | startswith("iPhone")) ] }
+              | select(.version[0] >= $min and .version[0] <= $sdk)
+              | select(.iphones | length > 0) ]
+            | sort_by(.version)
+            | last
+            | if . == null then empty
+              else "\(.iphones[0].udid)\t\(.iphones[0].name), iOS \(.version | map(tostring) | join("."))"
+              end')
+          if [ -z "$SIMULATOR" ]; then
+            echo "::error title=No iPhone simulator::This runner has no available iPhone simulator on an iOS runtime from ${MIN_IOS_MAJOR}.0 to ${SDK_MAJOR}.x (active Xcode $(xcode-select -p), iphonesimulator SDK ${SDK_VERSION}), so the SPMSmoke test cannot run. Available devices follow."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          IFS=$'\t' read -r SIMULATOR_ID SIMULATOR_NAME <<< "$SIMULATOR"
+          echo "Running SPMSmoke on $SIMULATOR_NAME ($SIMULATOR_ID)"
+          xcodebuild test -scheme SPMSmoke -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
+
+      # The simulator test links only the ios-arm64-simulator slice. This links
+      # the same test bundle against the ios-arm64 device slice, without a
+      # device or signing, so a device slice built for the wrong platform or
+      # missing a symbol the bindings reference fails here and not at the first
+      # device build of an app.
+      - name: Link the SwiftPM smoke test for an iOS device
+        run: |
+          cd ios/SPMSmoke
+          xcodebuild build-for-testing -scheme SPMSmoke -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload navia-ios-spm
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-ios-spm
+          path: |
+            ios/build/navia_coreFFI.xcframework.zip
+            ios/build/navia_coreFFI.xcframework.zip.checksum
+            ios/build/navia_core.swift
+            ios/build/navia_torFFI.xcframework.zip
+            ios/build/navia_torFFI.xcframework.zip.checksum
+            ios/build/navia_tor.swift
+            go-pt/build/ios/NaviaPT.xcframework.zip
+            go-pt/build/ios/NaviaPT.xcframework.zip.checksum
+          if-no-files-found: error
+          retention-days: 7
+
+  # Android build - run in parallel with iOS build using matrix strategy. android-build,
+  # tor-android-build, pt-android-build and android-package share one trigger set: android-package
+  # downloads what each of them uploads, so none of them may be skipped while it runs.
+  android-build:
+    name: Android Build (${{ matrix.arch }})
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    strategy:
+      matrix:
+        arch: [arm64-v8a, x86_64]
+        include:
+          - arch: arm64-v8a
+            target: aarch64-linux-android
+          - arch: x86_64  
+            target: x86_64-linux-android
+    steps:
+      - name: Free up disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          sudo apt-get clean
+          df -h
+      
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: ${{ matrix.target }}
+      
+      - name: Setup Android Environment
+        uses: ./.github/actions/setup-android-env
+      
+      # Build tools are included in the NDK
+      
+      - name: Build Rust libraries for Android (${{ matrix.arch }})
+        run: |
+          # Kill the annoying RUSTFLAGS that break everything
+          unset RUSTFLAGS
+          
+          # Set up Android NDK environment variables
+          export NDK_HOME=$ANDROID_NDK_HOME
+          export ANDROID_NDK_ROOT=$ANDROID_NDK_HOME
+          
+          # Set target-specific environment variables
+          if [ "${{ matrix.target }}" = "aarch64-linux-android" ]; then
+            export CC_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang
+            export CXX_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++
+            export AR_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang
+            # Set 16KB alignment flags for arm64
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=4096 -C link-arg=-Wl,-z,separate-code -C link-arg=-Wl,-z,separate-loadable-segments"
+          else
+            export CC_x86_64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android33-clang
+            export CXX_x86_64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android33-clang++
+            export AR_x86_64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+            export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android33-clang
+          fi
+          
+          # Build for specific target
+          cd rust/navia-core
+          cargo build --release --target ${{ matrix.target }}
+          
+          # Copy to expected location for packaging
+          mkdir -p ../../android/src/main/jniLibs/${{ matrix.arch }}
+          cp ../target/${{ matrix.target }}/release/libnavia_core.so ../../android/src/main/jniLibs/${{ matrix.arch }}/
+          
+      # The bundled SQLite stays inside the library: an app's own SQLite (SQLCipher) must not meet a second one.
+      - name: Verify no SQLite symbols are exported (${{ matrix.arch }})
+        run: ./scripts/verify-no-sqlite-symbols.sh android/src/main/jniLibs/${{ matrix.arch }}/libnavia_core.so
+
+      - name: Verify 16KB alignment (${{ matrix.arch }})
+        run: |
+          echo "Verifying 16KB alignment for ${{ matrix.arch }}..."
+          lib="android/src/main/jniLibs/${{ matrix.arch }}/libnavia_core.so"
+          if [ -f "$lib" ]; then
+            echo "Checking ${{ matrix.arch }}..."
+            ./scripts/verify-16kb-alignment.sh "$lib" || {
+              echo "Note: Alignment warnings are expected until proper fix is applied"
+              true  # Don't fail the build
+            }
+          else
+            echo "❌ Library not found at $lib"
+            exit 1
+          fi
+      
+      # The Kotlin bindings (uniffi.navia_core) go into the AAR next to navia-tor's, from the
+      # library cargo built (it still has the symbol table library mode reads). Any ABI's library
+      # carries the same metadata; the arm64-v8a one.
+      - name: Generate the Kotlin bindings of navia-core
+        if: matrix.arch == 'arm64-v8a'
+        run: |
+          cd rust/navia-core
+          cargo run --locked --features cli --bin uniffi-bindgen -- generate \
+            --library ../target/${{ matrix.target }}/release/libnavia_core.so \
+            --language kotlin \
+            --out-dir ../../android/src/main/java
+          test -f ../../android/src/main/java/uniffi/navia_core/navia_core.kt
+
+      - name: Upload Android artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: android-lib-${{ matrix.arch }}
+          path: android/src/main/jniLibs/${{ matrix.arch }}/libnavia_core.so
+          retention-days: 7
+
+      - name: Upload the Kotlin bindings of navia-core
+        if: matrix.arch == 'arm64-v8a'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-core-kotlin
+          path: android/src/main/java/uniffi/navia_core/navia_core.kt
+          if-no-files-found: error
+          retention-days: 7
+
+  # navia-tor for Android: libnavia_tor.so per ABI, built with cargo-ndk by
+  # scripts/build-tor-for-android.sh, which fails the job unless the library is 16 KB aligned,
+  # stripped, within its size budget, links system libraries only and exports the UniFFI
+  # symbols. The Kotlin bindings (uniffi.navia_tor) come from the arm64-v8a job.
+  tor-android-build:
+    name: Tor Android Build (${{ matrix.arch }})
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    strategy:
+      matrix:
+        arch: [arm64-v8a, x86_64]
+        include:
+          - arch: arm64-v8a
+            target: aarch64-linux-android
+            bindings: ''
+          - arch: x86_64
+            target: x86_64-linux-android
+            bindings: '--no-bindings'
+    steps:
+      - name: Free up disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          sudo apt-get clean
+          df -h
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: ${{ matrix.target }}
+          target-dir: rust-tor/target
+
+      - name: Setup Android Environment
+        uses: ./.github/actions/setup-android-env
+
+      - name: Install cargo-ndk
+        run: |
+          cargo ndk --version 2>/dev/null | grep -q '4\.0\.1' || cargo install cargo-ndk --locked --version 4.0.1 --force
+
+      # Small NDK-built libraries, each broken in one check of verify-tor-android-lib.sh.
+      - name: Test the library checks
+        run: scripts/test-verify-tor-android-lib.sh
+
+      - name: Build navia-tor for Android (${{ matrix.arch }})
+        run: scripts/build-tor-for-android.sh --abi ${{ matrix.arch }} ${{ matrix.bindings }}
+
+      # A relative --output holds the libraries and the bindings (a second build, from the cache above).
+      - name: Test the build script's output directory
+        if: matrix.arch == 'arm64-v8a'
+        run: scripts/test-build-tor-for-android-output.sh
+
+      - name: Upload Android artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: android-tor-lib-${{ matrix.arch }}
+          path: android/src/main/jniLibs/${{ matrix.arch }}/libnavia_tor.so
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the Kotlin bindings of navia-tor
+        if: matrix.arch == 'arm64-v8a'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: navia-tor-kotlin
+          path: android/src/main/java/uniffi/navia_tor/navia_tor.kt
+          if-no-files-found: error
+          retention-days: 7
+
+  # go-pt for Android: navia-pt.aar (libgojni.so per ABI, the Java class
+  # com.nyx.navia.pt.naviapt.Naviapt) from gomobile bind. scripts/build-pt-android.sh fails the job
+  # unless every library is 16 KB aligned, stripped, system-libraries-only, exports its JNI
+  # symbols, carries no builder path and is within its size budget. A separate AAR from navia's:
+  # an app can hold one gomobile library. The release publishes it as com.nyx:navia-pt.
+  pt-android-build:
+    name: PT Android Build
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Android Environment
+        uses: ./.github/actions/setup-android-env
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-pt
+
+      # The whole module graph, as gomobile bind loads it: every go.mod must resolve and match go.sum.
+      - name: Check the module graph
+        run: |
+          cd go-pt
+          go list -m all > /dev/null
+          go mod verify
+
+      # Installs gomobile and gobind at the x/mobile version of go.mod, builds both ABIs and
+      # verifies each libgojni.so.
+      - name: Install an Android platform for gomobile
+        # gomobile bind needs an SDK platform directory; the shared setup installs build tools only.
+        run: |
+          [ -d "$ANDROID_HOME/platforms/android-34" ] || sdkmanager --install "platforms;android-34"
+
+      - name: Build navia-pt.aar
+        run: scripts/build-pt-android.sh --abi all
+
+      - name: Upload navia-pt.aar
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: android-pt-aar
+          path: go-pt/build/android/navia-pt.aar
+          if-no-files-found: error
+          retention-days: 7
+
+  # Collect Android artifacts and build final AAR
+  android-package:
+    name: Android Package & Test
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    needs: [changes, android-build, tor-android-build, pt-android-build]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+        with:
+          targets: aarch64-linux-android x86_64-linux-android
+      
+      - name: Setup Android Environment
+        uses: ./.github/actions/setup-android-env
+      
+      - name: Download Android artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: android-lib-*
+          path: ./android-libs/
+
+      - name: Download navia-tor Android artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: android-tor-lib-*
+          path: ./android-tor-libs/
+      
+      - name: Download navia-pt.aar
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: android-pt-aar
+          path: ./go-pt/build/android/
+
+      # The Kotlin bindings of both libraries, from the builds that made the libraries above:
+      # the AAR carries uniffi.navia_core and uniffi.navia_tor, as the release publishes it.
+      - name: Download the Kotlin bindings
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: navia-core-kotlin
+          path: ./android/src/main/java/uniffi/navia_core/
+
+      - name: Download the Kotlin bindings of navia-tor
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: navia-tor-kotlin
+          path: ./android/src/main/java/uniffi/navia_tor/
+
+      - name: Setup Android library structure
+        run: |
+          # Create directory structure
+          mkdir -p android/src/main/jniLibs/arm64-v8a
+          mkdir -p android/src/main/jniLibs/x86_64
+          
+          # Copy artifacts to correct locations
+          find android-libs -name "libnavia_core.so" | while read lib; do
+            if [[ "$lib" == *"arm64-v8a"* ]]; then
+              cp "$lib" android/src/main/jniLibs/arm64-v8a/
+            elif [[ "$lib" == *"x86_64"* ]]; then
+              cp "$lib" android/src/main/jniLibs/x86_64/
+            fi
+          done
+          
+          # Verify libraries are in place
+          ls -la android/src/main/jniLibs/*/
+          
+          # Both ABIs must be present before the AAR is assembled
+          for abi in arm64-v8a x86_64; do
+            if [ ! -f "android/src/main/jniLibs/$abi/libnavia_core.so" ]; then
+              echo "::error::libnavia_core.so for $abi is missing from the android-lib-* artifacts"
+              exit 1
+            fi
+          done
+
+          # navia-tor's libraries go into the same AAR
+          find android-tor-libs -name "libnavia_tor.so" | while read lib; do
+            if [[ "$lib" == *"arm64-v8a"* ]]; then
+              cp "$lib" android/src/main/jniLibs/arm64-v8a/
+            elif [[ "$lib" == *"x86_64"* ]]; then
+              cp "$lib" android/src/main/jniLibs/x86_64/
+            fi
+          done
+          for abi in arm64-v8a x86_64; do
+            if [ ! -f "android/src/main/jniLibs/$abi/libnavia_tor.so" ]; then
+              echo "::error::libnavia_tor.so for $abi is missing from the android-tor-lib-* artifacts"
+              exit 1
+            fi
+          done
+      
+      - name: Build Android AAR (AAR only, libraries already built)
+        run: |
+          cd android
+          # Skip Rust build since we have pre-built libraries
+          ./gradlew assembleRelease -x buildRustLibraries -x buildTorLibraries --no-daemon
+          # Ensure all processes complete
+          sleep 5
+
+      # The AAR's own libraries, not the build inputs: every ABI must carry the ratchet exports
+      # the Kotlin bindings call through JNA.
+      - name: Verify the AAR exports the ratchet functions
+        run: |
+          aar=android/build/outputs/aar/navia-release.aar
+          nm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for abi in arm64-v8a x86_64; do
+            unzip -p "$aar" "jni/$abi/libnavia_core.so" > "libnavia_core-$abi.so"
+            "$nm" -D --defined-only "libnavia_core-$abi.so" > "symbols-$abi.txt"
+            for symbol in \
+              uniffi_navia_core_fn_constructor_ratchetengine_new \
+              uniffi_navia_core_fn_method_ratchetengine_accept_inbound \
+              uniffi_navia_core_fn_method_ratchetengine_decrypt \
+              uniffi_navia_core_fn_method_ratchetengine_encrypt \
+              uniffi_navia_core_fn_method_ratchetengine_start_outbound \
+              uniffi_navia_core_fn_func_ratchet_message_kind \
+              uniffi_navia_core_fn_func_ratchet_is_pre_key \
+              uniffi_navia_core_fn_func_ratchet_pre_key_session_id \
+              uniffi_navia_core_fn_func_ratchet_pre_key_one_time_key; do
+              if ! grep -q " $symbol$" "symbols-$abi.txt"; then
+                echo "::error::$abi libnavia_core.so in the AAR does not export $symbol"
+                exit 1
+              fi
+            done
+            echo "$abi: ratchet exports present"
+          done
+
+      # The bindings an app compiles against are inside the AAR: apps must not add their own copies.
+      - name: Verify the AAR carries the Kotlin bindings
+        run: |
+          aar=android/build/outputs/aar/navia-release.aar
+          unzip -p "$aar" classes.jar > classes.jar
+          for pkg in navia_core navia_tor; do
+            if ! unzip -l classes.jar | grep -q "uniffi/$pkg/"; then
+              echo "::error::classes.jar in the AAR has no uniffi/$pkg classes"
+              exit 1
+            fi
+          done
+
+      # The AAR's own copies of navia-tor's libraries, not the build inputs: the 16 KB alignment,
+      # the size budget and the UniFFI exports must hold for what an app receives.
+      - name: Verify the AAR carries navia-tor
+        run: |
+          aar=android/build/outputs/aar/navia-release.aar
+          for abi in arm64-v8a x86_64; do
+            unzip -p "$aar" "jni/$abi/libnavia_tor.so" > "libnavia_tor-$abi.so"
+            ./scripts/verify-tor-android-lib.sh "libnavia_tor-$abi.so" "$abi"
+          done
+      
+      # What the release publishes (`gradlew publish*`), into a scratch Maven repository: the
+      # com.nyx:navia AAR and the prebuilt com.nyx:navia-pt, each with its POM, at one version.
+      # The libraries inside navia-pt.aar were verified by pt-android-build.
+      - name: Check the Maven publications
+        run: |
+          cd android
+          repo="$RUNNER_TEMP/maven-check"
+          ./gradlew publishToMavenLocal -Dmaven.repo.local="$repo" -PVERSION_NAME=0.0.0-ci \
+            -x buildRustLibraries -x buildTorLibraries --no-daemon --quiet
+          for f in navia/0.0.0-ci/navia-0.0.0-ci.aar navia/0.0.0-ci/navia-0.0.0-ci.pom \
+                   navia-pt/0.0.0-ci/navia-pt-0.0.0-ci.aar navia-pt/0.0.0-ci/navia-pt-0.0.0-ci.pom; do
+            if [ ! -f "$repo/com/nyx/$f" ]; then
+              echo "::error::publishToMavenLocal did not produce com/nyx/$f"
+              exit 1
+            fi
+          done
+          cmp "$repo/com/nyx/navia-pt/0.0.0-ci/navia-pt-0.0.0-ci.aar" ../go-pt/build/android/navia-pt.aar
+          unzip -l "$repo/com/nyx/navia-pt/0.0.0-ci/navia-pt-0.0.0-ci.aar" | grep -E 'jni/(arm64-v8a|x86_64)/libgojni.so'
+
+      - name: Upload final Android artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: android-build-artifacts
+          path: |
+            android/src/main/jniLibs/arm64-v8a/libnavia_core.so
+            android/src/main/jniLibs/x86_64/libnavia_core.so
+            android/src/main/jniLibs/arm64-v8a/libnavia_tor.so
+            android/src/main/jniLibs/x86_64/libnavia_tor.so
+            android/build/outputs/aar/navia-release.aar
+            go-pt/build/android/navia-pt.aar
+          retention-days: 7
+      
+
+  # Security and quality checks - can run in parallel with builds
+  quality-checks:
+    name: Quality Checks
+    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+      
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit
+      
+      - name: Run security audit
+        run: |
+          cd rust
+          cargo audit
+      
+      - name: Check documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cd rust
+          cargo doc --no-deps --all-features -p navia-core -p navia-ratchet

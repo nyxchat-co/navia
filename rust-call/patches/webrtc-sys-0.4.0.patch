@@ -1,0 +1,367 @@
+diff -ruN -x .cargo-ok a/build.rs webrtc-sys-0.4.0/build.rs
+--- a/build.rs	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/build.rs	2026-12-13 16:49:23
+@@ -103,6 +103,7 @@
+ 
+     if is_desktop {
+         builder.file("src/desktop_capturer.cpp");
++        builder.file("src/window_owner.cpp");
+     }
+ 
+     let webrtc_dir = webrtc_sys_build::webrtc_dir();
+diff -ruN -x .cargo-ok a/include/livekit/desktop_capturer.h webrtc-sys-0.4.0/include/livekit/desktop_capturer.h
+--- a/include/livekit/desktop_capturer.h	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/include/livekit/desktop_capturer.h	2026-12-13 16:49:23
+@@ -33,19 +33,26 @@
+ 
+ class DesktopCapturer : public webrtc::DesktopCapturer::Callback {
+  public:
+-  explicit DesktopCapturer(std::unique_ptr<webrtc::DesktopCapturer> capturer)
+-      : capturer(std::move(capturer)), callback(std::nullopt) {}
++  DesktopCapturer(std::unique_ptr<webrtc::DesktopCapturer> capturer,
++                  SourceType source_type)
++      : capturer(std::move(capturer)),
++        source_type(source_type),
++        callback(std::nullopt) {}
+ 
+   void OnCaptureResult(webrtc::DesktopCapturer::Result result,
+                        std::unique_ptr<webrtc::DesktopFrame> frame) final;
+ 
+   rust::Vec<Source> get_source_list() const;
+   bool select_source(uint64_t id) const { return capturer->SelectSource(id); }
++  void set_excluded_window(uint64_t id) const {
++    capturer->SetExcludedWindow(static_cast<webrtc::WindowId>(id));
++  }
+   void start(rust::Box<DesktopCapturerCallbackWrapper> callback);
+   void capture_frame() const { capturer->CaptureFrame(); }
+ 
+  private:
+   std::unique_ptr<webrtc::DesktopCapturer> capturer;
++  SourceType source_type;
+   std::optional<rust::Box<DesktopCapturerCallbackWrapper>> callback;
+ };
+ 
+@@ -69,4 +76,7 @@
+ };
+ 
+ std::unique_ptr<DesktopCapturer> new_desktop_capturer(DesktopCapturerOptions options);
++
++// The process that owns the top-level window `id`, or 0 when the system does not say.
++int64_t window_owner_pid(uint64_t id);
+ }  // namespace livekit_ffi
+\ No newline at end of file
+diff -ruN -x .cargo-ok a/src/desktop_capturer.cpp webrtc-sys-0.4.0/src/desktop_capturer.cpp
+--- a/src/desktop_capturer.cpp	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/desktop_capturer.cpp	2026-12-13 18:01:58
+@@ -18,10 +18,44 @@
+ 
+ #include "modules/desktop_capture/desktop_capture_options.h"
+ 
++#if defined(WEBRTC_LINUX) && defined(WEBRTC_USE_PIPEWIRE)
++#include <dlfcn.h>
++
++#include <mutex>
++#include <thread>
++#endif
++
+ using SourceList = webrtc::DesktopCapturer::SourceList;
+ 
+ namespace livekit_ffi {
+ 
++#if defined(WEBRTC_LINUX) && defined(WEBRTC_USE_PIPEWIRE)
++namespace {
++
++// The portal answers on the default GLib main context, and nothing else iterates it. The two loop functions are
++// looked up by name, which keeps this file free of GLib headers; one loop serves the process.
++void run_glib_main_loop() {
++  static std::once_flag once;
++  std::call_once(once, [] {
++    void* glib = dlopen("libglib-2.0.so.0", RTLD_LAZY);
++    if (!glib) {
++      return;
++    }
++    using LoopNew = void* (*)(void*, int);
++    using LoopRun = void (*)(void*);
++    auto loop_new = reinterpret_cast<LoopNew>(dlsym(glib, "g_main_loop_new"));
++    auto loop_run = reinterpret_cast<LoopRun>(dlsym(glib, "g_main_loop_run"));
++    if (!loop_new || !loop_run) {
++      return;
++    }
++    void* loop = loop_new(nullptr, 0);
++    std::thread([loop_run, loop] { loop_run(loop); }).detach();
++  });
++}
++
++}  // namespace
++#endif
++
+ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
+     DesktopCapturerOptions options) {
+   webrtc::DesktopCaptureOptions webrtc_options =
+@@ -71,12 +105,18 @@
+   if (!capturer) {
+     return nullptr;
+   }
+-  return std::make_unique<DesktopCapturer>(std::move(capturer));
++  return std::make_unique<DesktopCapturer>(std::move(capturer),
++                                           options.source_type);
+ }
+ 
+ void DesktopCapturer::start(
+     rust::Box<DesktopCapturerCallbackWrapper> callback) {
+   this->callback = std::move(callback);
++#if defined(WEBRTC_LINUX) && defined(WEBRTC_USE_PIPEWIRE)
++  if (webrtc::DesktopCapturer::IsRunningUnderWayland()) {
++    run_glib_main_loop();
++  }
++#endif
+   capturer->Start(this);
+ }
+ 
+@@ -109,8 +149,10 @@
+   rust::Vec<Source> source_list{};
+   if (res) {
+     for (auto& source : list) {
+-      source_list.push_back(Source{static_cast<uint64_t>(source.id),
+-                                   source.title, source.display_id});
++      auto id = static_cast<uint64_t>(source.id);
++      source_list.push_back(
++          Source{id, source.title, source.display_id,
++                 source_type == SourceType::Window ? window_owner_pid(id) : 0});
+     }
+   }
+   return source_list;
+diff -ruN -x .cargo-ok a/src/desktop_capturer.rs webrtc-sys-0.4.0/src/desktop_capturer.rs
+--- a/src/desktop_capturer.rs	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/desktop_capturer.rs	2026-12-13 16:49:24
+@@ -24,6 +24,8 @@
+         id: u64,
+         title: String,
+         display_id: i64,
++        /// The process that owns the window; 0 for a screen or when the system does not say.
++        pid: i64,
+     }
+ 
+     #[derive(Debug, PartialEq)]
+@@ -56,6 +58,7 @@
+         fn capture_frame(self: &DesktopCapturer);
+         fn get_source_list(self: &DesktopCapturer) -> Vec<Source>;
+         fn select_source(self: &DesktopCapturer, id: u64) -> bool;
++        fn set_excluded_window(self: &DesktopCapturer, id: u64);
+         fn start(self: Pin<&mut DesktopCapturer>, callback: Box<DesktopCapturerCallbackWrapper>);
+ 
+         fn width(self: &DesktopFrame) -> i32;
+diff -ruN -x .cargo-ok a/src/frame_cryptor.cpp webrtc-sys-0.4.0/src/frame_cryptor.cpp
+--- a/src/frame_cryptor.cpp	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/frame_cryptor.cpp	2026-12-13 16:49:24
+@@ -112,6 +112,11 @@
+             std::back_inserter(ratchet_salt));
+ 
+   rtc_options.ratchet_salt = ratchet_salt;
++  rtc_options.uncrypted_magic_bytes.assign(options.uncrypted_magic_bytes.begin(),
++                                           options.uncrypted_magic_bytes.end());
++  rtc_options.discard_frame_when_cryptor_not_ready =
++      options.discard_frame_when_cryptor_not_ready;
++  rtc_options.key_size = options.key_size;
+   rtc_options.ratchet_window_size = options.ratchet_window_size;
+   rtc_options.failure_tolerance = options.failure_tolerance;
+   key_ring_size_ = std::clamp(options.key_ring_size, 1, 255);
+diff -ruN -x .cargo-ok a/src/frame_cryptor.rs webrtc-sys-0.4.0/src/frame_cryptor.rs
+--- a/src/frame_cryptor.rs	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/frame_cryptor.rs	2026-12-13 16:49:24
+@@ -24,9 +24,12 @@
+         pub shared_key: bool,
+         pub ratchet_window_size: i32,
+         pub ratchet_salt: Vec<u8>,
++        pub uncrypted_magic_bytes: Vec<u8>,
+         pub failure_tolerance: i32,
+         pub key_ring_size: i32,
++        pub discard_frame_when_cryptor_not_ready: bool,
+         pub key_derivation_algorithm: KeyDerivationAlgorithm,
++        pub key_size: i32,
+     }
+ 
+     #[derive(Debug)]
+@@ -269,6 +272,9 @@
+             failure_tolerance: -1,
+             key_ring_size: 16,
+             key_derivation_algorithm: ffi::KeyDerivationAlgorithm::HKDF,
++            uncrypted_magic_bytes: vec![],
++            discard_frame_when_cryptor_not_ready: false,
++            key_size: 128,
+         };
+ 
+         let key_provider = ffi::new_key_provider(options);
+@@ -284,6 +290,9 @@
+             failure_tolerance: -1,
+             key_ring_size: 16,
+             key_derivation_algorithm: ffi::KeyDerivationAlgorithm::HKDF,
++            uncrypted_magic_bytes: vec![],
++            discard_frame_when_cryptor_not_ready: false,
++            key_size: 128,
+         };
+ 
+         let kp = ffi::new_key_provider(options);
+@@ -317,6 +326,9 @@
+             failure_tolerance: -1,
+             key_ring_size: 512,
+             key_derivation_algorithm: ffi::KeyDerivationAlgorithm::PBKDF2,
++            uncrypted_magic_bytes: vec![],
++            discard_frame_when_cryptor_not_ready: false,
++            key_size: 128,
+         };
+         let kp_large = ffi::new_key_provider(options_large);
+         assert_eq!(kp_large.key_ring_size(), 255);
+@@ -331,6 +343,9 @@
+             failure_tolerance: -1,
+             key_ring_size: 0,
+             key_derivation_algorithm: ffi::KeyDerivationAlgorithm::PBKDF2,
++            uncrypted_magic_bytes: vec![],
++            discard_frame_when_cryptor_not_ready: false,
++            key_size: 128,
+         };
+         let kp_zero = ffi::new_key_provider(options_zero);
+         assert_eq!(kp_zero.key_ring_size(), 1);
+diff -ruN -x .cargo-ok a/src/peer_connection.cpp webrtc-sys-0.4.0/src/peer_connection.cpp
+--- a/src/peer_connection.cpp	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/peer_connection.cpp	2026-12-13 16:49:24
+@@ -57,6 +57,16 @@
+ 
+   rtc_config.enable_sctp_snap = config.enable_sctp_snap;
+ 
++  // Every peer connection bundles all media on one transport, requires rtcp-mux and offers the AES-GCM SRTP suites,
++  // like the phones' configuration.
++  rtc_config.bundle_policy =
++      webrtc::PeerConnectionInterface::kBundlePolicyMaxBundle;
++  rtc_config.rtcp_mux_policy =
++      webrtc::PeerConnectionInterface::kRtcpMuxPolicyRequire;
++  webrtc::CryptoOptions crypto_options;
++  crypto_options.srtp.enable_gcm_crypto_suites = true;
++  rtc_config.crypto_options = crypto_options;
++
+   return rtc_config;
+ }
+ 
+diff -ruN -x .cargo-ok a/src/peer_connection.rs webrtc-sys-0.4.0/src/peer_connection.rs
+--- a/src/peer_connection.rs	2026-12-13 16:49:23
++++ webrtc-sys-0.4.0/src/peer_connection.rs	2026-12-13 16:49:24
+@@ -207,6 +207,7 @@
+         );
+         fn restart_ice(self: &PeerConnection);
+         fn current_local_description(self: &PeerConnection) -> UniquePtr<SessionDescription>;
++        fn local_description(self: &PeerConnection) -> UniquePtr<SessionDescription>;
+         fn current_remote_description(self: &PeerConnection) -> UniquePtr<SessionDescription>;
+         fn connection_state(self: &PeerConnection) -> PeerConnectionState;
+         fn signaling_state(self: &PeerConnection) -> SignalingState;
+diff -ruN -x .cargo-ok a/src/window_owner.cpp webrtc-sys-0.4.0/src/window_owner.cpp
+--- a/src/window_owner.cpp	1970-01-01 01:00:00
++++ webrtc-sys-0.4.0/src/window_owner.cpp	2026-12-13 18:01:58
+@@ -0,0 +1,108 @@
++// The process that owns a window, per platform. Apart from desktop_capturer.cpp because Xlib's macros (None, Bool,
++// Status) clash with libwebrtc's headers.
++
++#include <cstdint>
++
++#include "livekit/desktop_capturer.h"
++
++#if defined(__APPLE__)
++#include <CoreFoundation/CoreFoundation.h>
++#include <CoreGraphics/CoreGraphics.h>
++#elif defined(_WIN32)
++#include <windows.h>
++#elif defined(__linux__) && __has_include(<X11/Xlib.h>)
++#define LK_WINDOW_OWNER_X11 1
++#include <X11/Xatom.h>
++#include <X11/Xlib.h>
++
++#include <memory>
++#include <mutex>
++#endif
++
++namespace livekit_ffi {
++
++#if defined(__APPLE__)
++
++int64_t window_owner_pid(uint64_t id) {
++  const void* window = reinterpret_cast<const void*>(static_cast<uintptr_t>(static_cast<CGWindowID>(id)));
++  CFArrayRef ids = CFArrayCreate(nullptr, &window, 1, nullptr);
++  if (!ids) {
++    return 0;
++  }
++  CFArrayRef info = CGWindowListCreateDescriptionFromArray(ids);
++  CFRelease(ids);
++  if (!info) {
++    return 0;
++  }
++  int64_t pid = 0;
++  if (CFArrayGetCount(info) > 0) {
++    auto entry = static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(info, 0));
++    auto owner = static_cast<CFNumberRef>(CFDictionaryGetValue(entry, kCGWindowOwnerPID));
++    if (owner) {
++      CFNumberGetValue(owner, kCFNumberSInt64Type, &pid);
++    }
++  }
++  CFRelease(info);
++  return pid;
++}
++
++#elif defined(_WIN32)
++
++int64_t window_owner_pid(uint64_t id) {
++  DWORD pid = 0;
++  GetWindowThreadProcessId(reinterpret_cast<HWND>(static_cast<uintptr_t>(id)), &pid);
++  return pid;
++}
++
++#elif defined(LK_WINDOW_OWNER_X11)
++
++namespace {
++
++struct CloseDisplay {
++  void operator()(Display* display) const { XCloseDisplay(display); }
++};
++
++// One connection for the process, opened by the first lookup: a window list asks once per window, and a lookup is a
++// round trip to the X server.
++std::mutex x_mutex;
++
++Display* x_display() {
++  static const std::unique_ptr<Display, CloseDisplay> display(XOpenDisplay(nullptr));
++  return display.get();
++}
++
++}  // namespace
++
++int64_t window_owner_pid(uint64_t id) {
++  std::lock_guard<std::mutex> lock(x_mutex);
++  Display* display = x_display();
++  if (!display) {
++    return 0;
++  }
++  Atom property = XInternAtom(display, "_NET_WM_PID", True);
++  if (property == None) {
++    return 0;
++  }
++  Atom type = None;
++  int format = 0;
++  unsigned long count = 0, remaining = 0;
++  unsigned char* data = nullptr;
++  int64_t pid = 0;
++  if (XGetWindowProperty(display, static_cast<Window>(id), property, 0, 1, False, XA_CARDINAL, &type, &format,
++                         &count, &remaining, &data) == Success &&
++      data) {
++    if (type == XA_CARDINAL && format == 32 && count == 1) {
++      pid = static_cast<int64_t>(*reinterpret_cast<unsigned long*>(data));
++    }
++    XFree(data);
++  }
++  return pid;
++}
++
++#else
++
++int64_t window_owner_pid(uint64_t) { return 0; }
++
++#endif
++
++}  // namespace livekit_ffi

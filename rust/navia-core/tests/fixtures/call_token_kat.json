@@ -1,0 +1,64 @@
+{
+  "about": "Known-answer vector of the call ring token. Alice and Bob are the X25519 keys of RFC 7748 section 6.1, so the shared secret is the RFC's K. token = HKDF-SHA256(ikm = shared_secret, salt = salt, info = callee || 0x00 || caller, L = 32); verifier = SHA-256(verifier_label || token). Every key here is public test data. The DIDs have the layout the apps mint (Ed25519 verification key first, X25519 key agreement key second), so the X25519 secret is stored under secret_id, the DID plus #key-2.",
+  "salt": "navia/call-token/1",
+  "verifier_label": "navia/call-verifier/1",
+  "alice": {
+    "did": "did:peer:2.Vz6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw.Ez6LSkdrX4EvewpktHBjvNxRDogPdC5iVF8LT3LPKefGAgi89.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "secret_id": "did:peer:2.Vz6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw.Ez6LSkdrX4EvewpktHBjvNxRDogPdC5iVF8LT3LPKefGAgi89.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19#key-2",
+    "x25519_secret": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+    "x25519_public": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+  },
+  "bob": {
+    "did": "did:peer:2.Vz6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT.Ez6LSrfCAhzvNQfJmHrw9Ho2Z2J8K2z2XmChTsD5W5W3MNZyQ.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "secret_id": "did:peer:2.Vz6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT.Ez6LSrfCAhzvNQfJmHrw9Ho2Z2J8K2z2XmChTsD5W5W3MNZyQ.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19#key-2",
+    "x25519_secret": "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+    "x25519_public": "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+  },
+  "shared_secret": "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+  "alice_rings_bob": {
+    "callee": "did:peer:2.Vz6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT.Ez6LSrfCAhzvNQfJmHrw9Ho2Z2J8K2z2XmChTsD5W5W3MNZyQ.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "caller": "did:peer:2.Vz6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw.Ez6LSkdrX4EvewpktHBjvNxRDogPdC5iVF8LT3LPKefGAgi89.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "token": "741d19dab364b289aa77ee0324f95a51958e2c7b2ef97e30db1f0e4c085ae795",
+    "token_b64url": "dB0Z2rNksomqd-4DJPlaUZWOLHsu-X4w2x8OTAha55U",
+    "verifier": "ee6f097ea051e37659a4afe0dc1ae110058389a425ea07e413a42149e79157fa",
+    "verifier_b64url": "7m8JfqBR43ZZpK_g3BrhEAWDiaQl6gfkE6QhSeeRV_o"
+  },
+  "bob_rings_alice": {
+    "callee": "did:peer:2.Vz6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw.Ez6LSkdrX4EvewpktHBjvNxRDogPdC5iVF8LT3LPKefGAgi89.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "caller": "did:peer:2.Vz6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT.Ez6LSrfCAhzvNQfJmHrw9Ho2Z2J8K2z2XmChTsD5W5W3MNZyQ.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
+    "token": "446ceab30ce9d5c2cd9363e1385b3b7cefa67e74287e60d7e5580337f0a141b0",
+    "token_b64url": "RGzqswzp1cLNk2PhOFs7fO-mfnQofmDX5VgDN_ChQbA",
+    "verifier": "04f266791193d271f0280c1ea5db505a6b4e0d35d4471feea40a1178f7998e19",
+    "verifier_b64url": "BPJmeRGT0nHwKAwepdtQWmtODTXURx_upAoRePeZjhk"
+  },
+  "low_order_public_keys": [
+    {
+      "name": "zero",
+      "x25519_public": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "one",
+      "x25519_public": "0100000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "order_8_a",
+      "x25519_public": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"
+    },
+    {
+      "name": "order_8_b",
+      "x25519_public": "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+    },
+    {
+      "name": "p_minus_1",
+      "x25519_public": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "p",
+      "x25519_public": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "p_plus_1",
+      "x25519_public": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    }
+  ]
+}

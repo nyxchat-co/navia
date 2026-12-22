@@ -1,0 +1,82 @@
+{
+  "description": "Known answers for invite_auth and invite_inviter_tag of navia-wasm 3.0.0, computed outside the crate with Python hmac and hashlib. invite_auth = HKDF-SHA256(secret, salt none, info 'nyx-org-web/invite-auth/v1'); invite_auth_sha256 is what the gateway stores. inviter_tag = HMAC-SHA256(HKDF-SHA256(secret, salt none, info 'nyx-org-web/invite-tag/v1'), statement) with statement = 'nyx-org-web/op-auth/v1' || 0x00 || 0x05 || u16be(len(org_id)) || org_id || u16be(len(invitee_id)) || invitee_id || u16be(len(inviter_id)) || inviter_id || inviter_identity(64).",
+  "cases": [
+    {
+      "name": "base",
+      "secret_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "org_id": "org-1",
+      "invitee_id": "op-2",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "e600fff96ed696b266d5c09698a8fc32355974cae828e6dd9081d4af34c0e220",
+      "invite_auth_sha256_hex": "f04b4bad1c4edbfc27b026d64895a09cce31fd0ada2501395d68cba75160a814",
+      "inviter_tag_hex": "55d2ae17b4db23bd034db6adbbdda849aa970ba8bf41a49dc099a9e3fcddde9c"
+    },
+    {
+      "name": "another secret",
+      "secret_hex": "0808080808080808080808080808080808080808080808080808080808080808",
+      "org_id": "org-1",
+      "invitee_id": "op-2",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "9de28d4c11aef8fa970a65f37ffe9450ab5433c03e1f536e636c0a8441ae1a76",
+      "invite_auth_sha256_hex": "92d560da8d9c6a11bbf9c1e5a26837844b8f4a9578c3dcc2ab9f39905d6c38f2",
+      "inviter_tag_hex": "ae3ee2d14330b63fae041a6b4bf8af8083038489614a2dd261c43058750c2837"
+    },
+    {
+      "name": "another org",
+      "secret_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "org_id": "org-2",
+      "invitee_id": "op-2",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "e600fff96ed696b266d5c09698a8fc32355974cae828e6dd9081d4af34c0e220",
+      "invite_auth_sha256_hex": "f04b4bad1c4edbfc27b026d64895a09cce31fd0ada2501395d68cba75160a814",
+      "inviter_tag_hex": "a6309e11a8c56f40738ea8a42c34056624732e9529459f8db3a5fa61bae14e43"
+    },
+    {
+      "name": "another invitee",
+      "secret_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "org_id": "org-1",
+      "invitee_id": "op-3",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "e600fff96ed696b266d5c09698a8fc32355974cae828e6dd9081d4af34c0e220",
+      "invite_auth_sha256_hex": "f04b4bad1c4edbfc27b026d64895a09cce31fd0ada2501395d68cba75160a814",
+      "inviter_tag_hex": "ca72abfe3cd5b60871492ec0691fdcd466e9725e3148a748d88ec0807df4131d"
+    },
+    {
+      "name": "another inviter id",
+      "secret_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "org_id": "org-1",
+      "invitee_id": "op-2",
+      "inviter_id": "op-9",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "e600fff96ed696b266d5c09698a8fc32355974cae828e6dd9081d4af34c0e220",
+      "invite_auth_sha256_hex": "f04b4bad1c4edbfc27b026d64895a09cce31fd0ada2501395d68cba75160a814",
+      "inviter_tag_hex": "ca957f4c148fe8b018b9ca2f2450e37338cc5ec1e1fa1f7fe120da32b0aa0a49"
+    },
+    {
+      "name": "another inviter identity",
+      "secret_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "org_id": "org-1",
+      "invitee_id": "op-2",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d5957dffdc9b4df2c319239d78b61e152ae9e37ae70d41b3584590db217a84076d8",
+      "invite_auth_hex": "e600fff96ed696b266d5c09698a8fc32355974cae828e6dd9081d4af34c0e220",
+      "invite_auth_sha256_hex": "f04b4bad1c4edbfc27b026d64895a09cce31fd0ada2501395d68cba75160a814",
+      "inviter_tag_hex": "afa86c1353adb82b1c7375f517643aab53d8398bea2e9d0ca394a3c7ef47877d"
+    },
+    {
+      "name": "counting secret",
+      "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "org_id": "org-1",
+      "invitee_id": "op-2",
+      "inviter_id": "op-1",
+      "inviter_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "invite_auth_hex": "9bae576944d346a5a99ba6633be6173f27eb4b4bd52ef4d8255508fcd11716b4",
+      "invite_auth_sha256_hex": "c5c0c4668fc0c940663ba546eb72067ef6dc2cbb0ec91dab7d6a0831e0c71d92",
+      "inviter_tag_hex": "2cd26f12bd3e742d5e3fac16210685da053b9c77e2a2790735b3eb26aff7ecc0"
+    }
+  ]
+}

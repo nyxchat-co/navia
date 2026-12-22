@@ -1,0 +1,29 @@
+{
+  "description": "Known answers for the key-giver statement (kind 0x0A) of navia-wasm, computed outside the crate with Python 3 hmac and hashlib and cryptography 48 (X25519, Ed25519). The signer's Ed25519 seed is HKDF-SHA256(x25519 secret, salt none, info 'nyx-org-web/op-sign/v1'). statement = 'nyx-org-web/op-auth/v1' || 0x00 || kind || u16be(len(org_id)) || org_id || u16be(len(operator_id)) || operator_id || identity(64); kind 0x0A is the key-giver trust, 0x03 the endorsement of the same identity (same body, other kind, so another signature). The signer's X25519 secret is the byte in signer_secret_hex repeated 32 times.",
+  "cases": [
+    {
+      "name": "op-1 trusts op-2 as a key giver",
+      "signer_secret_hex": "0101010101010101010101010101010101010101010101010101010101010101",
+      "signer_identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "org_id": "org-1",
+      "operator_id": "op-2",
+      "identity_hex": "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d5957dffdc9b4df2c319239d78b61e152ae9e37ae70d41b3584590db217a84076d8",
+      "statement_hex": "6e79782d6f72672d7765622f6f702d617574682f7631000a00056f72672d3100046f702d32ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d5957dffdc9b4df2c319239d78b61e152ae9e37ae70d41b3584590db217a84076d8",
+      "signature_hex": "d18f913b96f0e56957d8dde75b08531a3a7f6992024898bc84e976b5ea3053bd4608aad1605b8e560c8398e0438aef6b076bdd7a1003fba8e8c0bdaf529aec08",
+      "endorsement_statement_hex": "6e79782d6f72672d7765622f6f702d617574682f7631000300056f72672d3100046f702d32ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d5957dffdc9b4df2c319239d78b61e152ae9e37ae70d41b3584590db217a84076d8",
+      "endorsement_hex": "356331536ea4798b93c46b2a252f6cc5b0ecfb21f1f159a24a3ee781f6c21c1c2768a6bc2e6244e1ffb5ebefb484e1357e5889f69612bab66edab8435acd710c"
+    },
+    {
+      "name": "op-2 trusts op-1 as a key giver",
+      "signer_secret_hex": "0202020202020202020202020202020202020202020202020202020202020202",
+      "signer_identity_hex": "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d5957dffdc9b4df2c319239d78b61e152ae9e37ae70d41b3584590db217a84076d8",
+      "org_id": "org-1",
+      "operator_id": "op-1",
+      "identity_hex": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "statement_hex": "6e79782d6f72672d7765622f6f702d617574682f7631000a00056f72672d3100046f702d31a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "signature_hex": "bd29e184f96d13f703f59665c95828edd46430d67a9dc082462eec17b216b5f1e714ab1b701b955d2886649d130f139bac7279cb774d17504d7ad46b1e53f40b",
+      "endorsement_statement_hex": "6e79782d6f72672d7765622f6f702d617574682f7631000300056f72672d3100046f702d31a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a2097bf1269737c1db7332492fa3eb9fdeaf6b635f24229e0bf1aacd89c494e7c33c",
+      "endorsement_hex": "8ddc28a7a4f9456f9f60fb2fafe8d89acdf28b69172e5d77fd8687acf7744b76ec691a808f9bd86267e760a0834cff14c6b0831254963c8abd7cc864e9a9a501"
+    }
+  ]
+}

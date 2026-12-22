@@ -1,0 +1,220 @@
+{
+ "version": 1,
+ "preimage": "ASCII \"nyx-pow-1\" || nonce (16 raw bytes) || did (UTF-8, no terminator) || n (u64, little endian, 8 bytes); the proof is valid for `bits` iff SHA-256(preimage) has at least `bits` leading zero bits (big-endian bit order, first byte's high bit first)",
+ "nonce_len": 16,
+ "generated_by": "independent Python hashlib implementation (not the Rust code under test)",
+ "solve": [
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 0,
+   "n_min": 0,
+   "digest_hex": "104d1ff0f8ce7cc0e36e986759518bd7a1b625e041214eafdf305747cdb2447d"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 1,
+   "n_min": 0,
+   "digest_hex": "104d1ff0f8ce7cc0e36e986759518bd7a1b625e041214eafdf305747cdb2447d"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 4,
+   "n_min": 9,
+   "digest_hex": "0b806f8bf8713601bfb7f59387b7adac28a6cd01d363dfd84516d154f4430972"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 8,
+   "n_min": 282,
+   "digest_hex": "00e228770f7d5391929dd07641ab1ca39015ce7fa3b01217a5831c4a6308f222"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 12,
+   "n_min": 6576,
+   "digest_hex": "0008cc5bf0e57ce473000b285bd7a570e9cba0e3de06827ca3dba70a5404d468"
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "bits": 16,
+   "n_min": 50583,
+   "digest_hex": "0000eca55b322a4dee27565e1d115737faf18216f28ea1abfc84fa4e4ea389fa"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 0,
+   "n_min": 0,
+   "digest_hex": "10847ce709889b2d3f5cafc4551571838180713d8f8bbfcb688ca00c7f402bc2"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 1,
+   "n_min": 0,
+   "digest_hex": "10847ce709889b2d3f5cafc4551571838180713d8f8bbfcb688ca00c7f402bc2"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 4,
+   "n_min": 38,
+   "digest_hex": "05b7d4593b6e1c416f51d10fc76cbf724d5a34aa151fe647bb1be550cf7fdfa4"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 8,
+   "n_min": 182,
+   "digest_hex": "00e4701a2112ebb1420e9b981cea0b5f2ff996abeb22664a0006bae36bf7de66"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 12,
+   "n_min": 1771,
+   "digest_hex": "0003685297f5645c075ad53c801bd5de673d4ea7aa7dc64c72c0a494d5f41912"
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "bits": 16,
+   "n_min": 16010,
+   "digest_hex": "00008b74c16fee6640a85e69f56a0fdd0e21fe24c72245071ee20bd486952e0c"
+  }
+ ],
+ "verify": [
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 0,
+   "digest_hex": "104d1ff0f8ce7cc0e36e986759518bd7a1b625e041214eafdf305747cdb2447d",
+   "leading_zero_bits": 3
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 1,
+   "digest_hex": "9995e079206149df65e79ed71d995490794251c4ac43b799c4cc9ffa373c75af",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 255,
+   "digest_hex": "93d19a32ff17763672532b4b286adf6d209a67abdeb68716433de9bb9d47064c",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 256,
+   "digest_hex": "5323eb59e0c84a4fe4e40c8a991bd0d43d115195ac10be989e4c30cce8f8d874",
+   "leading_zero_bits": 1
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 65535,
+   "digest_hex": "c657b3ee78053a4c95df5f249f0483d5563d32782f34bb98ebcfc2105cfd1dc9",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 4294967296,
+   "digest_hex": "20576c8f8311fae67344811eb67e314f2495fa4bcc7dafac858e6a50a66f9a0e",
+   "leading_zero_bits": 2
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 4294967301,
+   "digest_hex": "ae23d7691924ee694ed08b8485cdbcfcff079c840a64f8e7bc84384835dd4251",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 9223372036854775808,
+   "digest_hex": "57164b2b7403a03131299ba8e5f28a9fbaaa318a7426eb36f31724ba93f741de",
+   "leading_zero_bits": 1
+  },
+  {
+   "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+   "did": "did:peer:2.Ez6LSnyxwhistle0001",
+   "n": 18446744073709551615,
+   "digest_hex": "393c9cbe8703247b348374655a54e60167d60562e3be867606d42e9deb3377c4",
+   "leading_zero_bits": 2
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 0,
+   "digest_hex": "10847ce709889b2d3f5cafc4551571838180713d8f8bbfcb688ca00c7f402bc2",
+   "leading_zero_bits": 3
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 1,
+   "digest_hex": "ec82a28fa38738538e36752b3abdc1130e172b922acab5e9014c4333004973c2",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 255,
+   "digest_hex": "96fed50933a2f72a9c680b46f952f7b9ba6f3900aca2ed882bd790ffbaa0380f",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 256,
+   "digest_hex": "d1c77ecded23ef386945e32c1f232786494cd6274fee294e909ba106fd1d43a6",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 65535,
+   "digest_hex": "731305a9e414ad4e0134a93a3c94e8754f92996fe4c890eee252b561f7be9693",
+   "leading_zero_bits": 1
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 4294967296,
+   "digest_hex": "d29e2703fd51bbda9192446edf9ff14ceceb364b840ccd05fdcfca4866caf056",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 4294967301,
+   "digest_hex": "aa20b3cd391741fb086ddc3976e0d5d8a8f55518fb7e037aabd2329082c73112",
+   "leading_zero_bits": 0
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 9223372036854775808,
+   "digest_hex": "478b5c08eb7b308a38b2bcae72a1c6cd84dae6ed10210683595a7ac0a5393cb8",
+   "leading_zero_bits": 1
+  },
+  {
+   "nonce_hex": "f00dfacec0ffee001122334455667788",
+   "did": "did:example:žaba-🦊",
+   "n": 18446744073709551615,
+   "digest_hex": "4834063f123e66bbe296293c9d7a60a0a9a45cbe040de4dc38c2f3566b5efae9",
+   "leading_zero_bits": 1
+  }
+ ]
+}

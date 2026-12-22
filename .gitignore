@@ -1,0 +1,73 @@
+# Dependencies
+node_modules/
+target/
+
+# Build outputs
+build/
+dist/
+*.apk
+*.aab
+*.ipa
+*.app
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Temporary files
+tmp/
+temp/
+
+# Android
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+
+# Generated Android artifacts (rebuilt by script)
+android/src/main/java/uniffi/
+android/src/main/jniLibs/
+
+# iOS (ios/build holds the XCFramework scripts/build-xcframework.sh builds)
+ios/build/
+ios/DerivedData/
+.build/
+.swiftpm/
+
+# Rust
+rust/target/
+
+# Claude
+.claude/
+CLAUDE.md
+# Xcode per-user state
+xcuserdata/
+
+# navia-wasm release output (rust/navia-wasm/package.sh)
+rust/navia-wasm/dist/
+
+# Desktop jar build (desktop/)
+desktop/.gradle/
+desktop/.kotlin/

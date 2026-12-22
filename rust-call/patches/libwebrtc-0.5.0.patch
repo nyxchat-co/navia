@@ -1,0 +1,158 @@
+diff -ruN -x .cargo-ok a/src/desktop_capturer.rs libwebrtc-0.5.0/src/desktop_capturer.rs
+--- a/src/desktop_capturer.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/desktop_capturer.rs	2026-12-13 16:49:24
+@@ -129,6 +129,19 @@
+         self.handle.start(inner_callback);
+     }
+ 
++    /// Selects the source `id` of [`get_source_list`](Self::get_source_list); false when there is none such.
++    ///
++    /// [`start_capture`](Self::start_capture) selects a source too, but does not say whether it was found.
++    pub fn select_source(&mut self, id: u64) -> bool {
++        self.handle.select_source(id)
++    }
++
++    /// Leaves the window `id` out of the pictures of the next [`capture_frame`](Self::capture_frame)s, where the
++    /// platform's screen capturer can (a window capturer ignores it).
++    pub fn set_excluded_window(&mut self, id: u64) {
++        self.handle.set_excluded_window(id);
++    }
++
+     /// Captures a single frame.
+     ///
+     /// You must call [`start_capture`](Self::start_capture) before calling this method.
+@@ -199,6 +212,10 @@
+     pub fn display_id(&self) -> i64 {
+         self.sys_handle.display_id()
+     }
++    /// The process that owns the window, 0 for a screen or when the system does not say.
++    pub fn pid(&self) -> i64 {
++        self.sys_handle.pid()
++    }
+ }
+ 
+ impl std::fmt::Display for CaptureSource {
+@@ -207,6 +224,7 @@
+             .field("id", &self.id())
+             .field("title", &self.title())
+             .field("display_id", &self.display_id())
++            .field("pid", &self.pid())
+             .finish()
+     }
+ }
+diff -ruN -x .cargo-ok a/src/native/desktop_capturer.rs libwebrtc-0.5.0/src/native/desktop_capturer.rs
+--- a/src/native/desktop_capturer.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/native/desktop_capturer.rs	2026-12-13 16:49:24
+@@ -133,6 +133,10 @@
+         self.sys_handle.select_source(id)
+     }
+ 
++    pub(crate) fn set_excluded_window(&self, id: u64) {
++        self.sys_handle.set_excluded_window(id);
++    }
++
+     pub(crate) fn get_source_list(&self) -> Vec<CaptureSource> {
+         let mut sources = Vec::new();
+         let source_list = self.sys_handle.get_source_list();
+@@ -240,6 +244,10 @@
+ 
+     pub(crate) fn display_id(&self) -> i64 {
+         self.sys_handle.display_id
++    }
++
++    pub(crate) fn pid(&self) -> i64 {
++        self.sys_handle.pid
+     }
+ }
+ 
+diff -ruN -x .cargo-ok a/src/native/frame_cryptor.rs libwebrtc-0.5.0/src/native/frame_cryptor.rs
+--- a/src/native/frame_cryptor.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/native/frame_cryptor.rs	2026-12-13 16:49:24
+@@ -45,9 +45,13 @@
+     pub shared_key: bool,
+     pub ratchet_window_size: i32,
+     pub ratchet_salt: Vec<u8>,
++    pub uncrypted_magic_bytes: Vec<u8>,
+     pub failure_tolerance: i32,
+     pub key_ring_size: i32,
++    pub discard_frame_when_cryptor_not_ready: bool,
+     pub key_derivation_algorithm: KeyDerivationAlgorithm,
++    /// Frame key length in bits, 128 or 256; every participant must use the same value.
++    pub key_size: i32,
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -324,6 +328,9 @@
+             failure_tolerance: value.failure_tolerance,
+             key_ring_size: value.key_ring_size,
+             key_derivation_algorithm: value.key_derivation_algorithm.into(),
++            uncrypted_magic_bytes: value.uncrypted_magic_bytes,
++            discard_frame_when_cryptor_not_ready: value.discard_frame_when_cryptor_not_ready,
++            key_size: value.key_size,
+         }
+     }
+ }
+diff -ruN -x .cargo-ok a/src/native/peer_connection.rs libwebrtc-0.5.0/src/native/peer_connection.rs
+--- a/src/native/peer_connection.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/native/peer_connection.rs	2026-12-13 16:49:24
+@@ -422,6 +422,15 @@
+         Some(SessionDescription { handle: imp_sdp::SessionDescription { sys_handle: sdp } })
+     }
+ 
++    pub fn local_description(&self) -> Option<SessionDescription> {
++        let sdp = self.sys_handle.local_description();
++        if sdp.is_null() {
++            return None;
++        }
++
++        Some(SessionDescription { handle: imp_sdp::SessionDescription { sys_handle: sdp } })
++    }
++
+     pub fn current_remote_description(&self) -> Option<SessionDescription> {
+         let sdp = self.sys_handle.current_remote_description();
+         if sdp.is_null() {
+diff -ruN -x .cargo-ok a/src/native/rtp_transceiver.rs libwebrtc-0.5.0/src/native/rtp_transceiver.rs
+--- a/src/native/rtp_transceiver.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/native/rtp_transceiver.rs	2026-12-13 16:49:24
+@@ -78,6 +78,12 @@
+         self.sys_handle.direction().into()
+     }
+ 
++    pub fn set_direction(&self, direction: RtpTransceiverDirection) -> Result<(), RtcError> {
++        self.sys_handle
++            .set_direction(direction.into())
++            .map_err(|e| unsafe { sys_err::ffi::RtcError::from(e.what()).into() })
++    }
++
+     pub fn sender(&self) -> rtp_sender::RtpSender {
+         rtp_sender::RtpSender { handle: RtpSender { sys_handle: self.sys_handle.sender() } }
+     }
+diff -ruN -x .cargo-ok a/src/peer_connection.rs libwebrtc-0.5.0/src/peer_connection.rs
+--- a/src/peer_connection.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/peer_connection.rs	2026-12-13 16:49:24
+@@ -263,6 +263,11 @@
+         self.handle.current_local_description()
+     }
+ 
++    /// The pending local description when there is one, else the current one.
++    pub fn local_description(&self) -> Option<SessionDescription> {
++        self.handle.local_description()
++    }
++
+     pub fn current_remote_description(&self) -> Option<SessionDescription> {
+         self.handle.current_remote_description()
+     }
+diff -ruN -x .cargo-ok a/src/rtp_transceiver.rs libwebrtc-0.5.0/src/rtp_transceiver.rs
+--- a/src/rtp_transceiver.rs	2026-12-13 16:49:24
++++ libwebrtc-0.5.0/src/rtp_transceiver.rs	2026-12-13 16:49:24
+@@ -56,6 +56,10 @@
+         self.handle.direction()
+     }
+ 
++    pub fn set_direction(&self, direction: RtpTransceiverDirection) -> Result<(), RtcError> {
++        self.handle.set_direction(direction)
++    }
++
+     pub fn sender(&self) -> RtpSender {
+         self.handle.sender()
+     }

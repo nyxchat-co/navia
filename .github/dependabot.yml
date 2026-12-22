@@ -1,0 +1,47 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: monthly
+    # A bad release is usually found within days
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    # One pull request a month for everything that should just work, one for the rest
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      major:
+        update-types: [major]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A bad release is usually found within days
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    # One pull request a month for everything that should just work, one for the rest
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      major:
+        update-types: [major]
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: monthly
+    # A bad release is usually found within days
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    # One pull request a month for everything that should just work, one for the rest
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      major:
+        update-types: [major]

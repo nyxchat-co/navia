@@ -1,0 +1,118 @@
+{
+  "note": "Cross-implementation test vector. canonical_* are the exact JCS (RFC 8785) bytes that were signed: keys sorted by UTF-16 code units, no whitespace, raw UTF-8, integers only. Verify Ed25519(public_key_b64url, canonical_bytes, sig_b64url). base64url = RFC 4648 §5 without padding.",
+  "public_key_b64url": "NoRE4gLhpxT-jyv94UwmPxrYQ38aRFkZcRVzJ66Z6Gs",
+  "key_id": "nyx-dir-dev-2026",
+  "directory_signed": {
+    "version": 7,
+    "generated_at": "2026-08-23T08:30:00Z",
+    "expires_at": "2026-09-22T08:30:00Z",
+    "orgs": [
+      {
+        "id": "org_demo_news",
+        "name": "Demo News \"Desk\"",
+        "description": "Investigations desk. Line1\nLine2 — Šaptač Центар ✓",
+        "kind": "media",
+        "topics": [
+          "corruption",
+          "politics"
+        ],
+        "did": "did:peer:2.Ez6LSghwSE437wnDE1pt3X6hVDUQzSjsHzinpX3XFvMjRJ9u3.Vz6MkhhbR6xu5hBbrFzSdwbUJ9Dn9bkTaL8n6fNPKKXbAkqYW",
+        "logo_url": "/orgs/org_demo_news/logo.png",
+        "website": "https://example.org/news",
+        "verified": true,
+        "verification": {
+          "method": "manual",
+          "verified_at": "2026-08-01T00:00:00Z",
+          "did_web": null
+        },
+        "languages": [
+          "en",
+          "sr",
+          "de"
+        ],
+        "countries": [
+          "RS",
+          "DE"
+        ],
+        "response_time_hint": "usually within 2 days",
+        "active": true,
+        "policy_url": "https://example.org/source-policy",
+        "retention_days": 90
+      },
+      {
+        "id": "org_zero",
+        "name": "Zero \\ Backslash & <tag>",
+        "description": "",
+        "kind": "ngo",
+        "topics": [],
+        "did": "did:peer:2.Ez6LSexample0000000000000000000000000000000000000000.Vz6Mkexample",
+        "logo_url": null,
+        "website": null,
+        "verified": false,
+        "verification": null,
+        "languages": [
+          "sr"
+        ],
+        "countries": [],
+        "response_time_hint": null,
+        "active": false,
+        "policy_url": null,
+        "retention_days": null
+      }
+    ],
+    "sig": {
+      "alg": "Ed25519",
+      "key_id": "nyx-dir-dev-2026",
+      "value": "NHAIWZgc5fIbUPniEJQPpNtESQ8wMqLCJbS83rAdjjSUYglqQqgTj6BS2onbXPUaA9FL3w9cXfytBarV1brICg"
+    }
+  },
+  "directory_canonical_utf8": "{\"expires_at\":\"2026-09-22T08:30:00Z\",\"generated_at\":\"2026-08-23T08:30:00Z\",\"orgs\":[{\"active\":true,\"countries\":[\"RS\",\"DE\"],\"description\":\"Investigations desk. Line1\\nLine2 — Šaptač Центар ✓\",\"did\":\"did:peer:2.Ez6LSghwSE437wnDE1pt3X6hVDUQzSjsHzinpX3XFvMjRJ9u3.Vz6MkhhbR6xu5hBbrFzSdwbUJ9Dn9bkTaL8n6fNPKKXbAkqYW\",\"id\":\"org_demo_news\",\"kind\":\"media\",\"languages\":[\"en\",\"sr\",\"de\"],\"logo_url\":\"/orgs/org_demo_news/logo.png\",\"name\":\"Demo News \\\"Desk\\\"\",\"policy_url\":\"https://example.org/source-policy\",\"response_time_hint\":\"usually within 2 days\",\"retention_days\":90,\"topics\":[\"corruption\",\"politics\"],\"verification\":{\"did_web\":null,\"method\":\"manual\",\"verified_at\":\"2026-08-01T00:00:00Z\"},\"verified\":true,\"website\":\"https://example.org/news\"},{\"active\":false,\"countries\":[],\"description\":\"\",\"did\":\"did:peer:2.Ez6LSexample0000000000000000000000000000000000000000.Vz6Mkexample\",\"id\":\"org_zero\",\"kind\":\"ngo\",\"languages\":[\"sr\"],\"logo_url\":null,\"name\":\"Zero \\\\ Backslash & <tag>\",\"policy_url\":null,\"response_time_hint\":null,\"retention_days\":null,\"topics\":[],\"verification\":null,\"verified\":false,\"website\":null}],\"version\":7}",
+  "directory_sig_b64url": "NHAIWZgc5fIbUPniEJQPpNtESQ8wMqLCJbS83rAdjjSUYglqQqgTj6BS2onbXPUaA9FL3w9cXfytBarV1brICg",
+  "directory_canonical_sha256": "04b4e6971879f966be178c47c09a1b940be20679352c4a98f9e6bb7598ba28c1",
+  "entry_signed": {
+    "version": 7,
+    "generated_at": "2026-08-23T08:30:00Z",
+    "expires_at": "2026-09-22T08:30:00Z",
+    "orgs": [
+      {
+        "id": "org_demo_news",
+        "name": "Demo News \"Desk\"",
+        "description": "Investigations desk. Line1\nLine2 — Šaptač Центар ✓",
+        "kind": "media",
+        "topics": [
+          "corruption",
+          "politics"
+        ],
+        "did": "did:peer:2.Ez6LSghwSE437wnDE1pt3X6hVDUQzSjsHzinpX3XFvMjRJ9u3.Vz6MkhhbR6xu5hBbrFzSdwbUJ9Dn9bkTaL8n6fNPKKXbAkqYW",
+        "logo_url": "/orgs/org_demo_news/logo.png",
+        "website": "https://example.org/news",
+        "verified": true,
+        "verification": {
+          "method": "manual",
+          "verified_at": "2026-08-01T00:00:00Z",
+          "did_web": null
+        },
+        "languages": [
+          "en",
+          "sr",
+          "de"
+        ],
+        "countries": [
+          "RS",
+          "DE"
+        ],
+        "response_time_hint": "usually within 2 days",
+        "active": true,
+        "policy_url": "https://example.org/source-policy",
+        "retention_days": 90
+      }
+    ],
+    "sig": {
+      "alg": "Ed25519",
+      "key_id": "nyx-dir-dev-2026",
+      "value": "FNt7yFcka_M3GRg8RB0EaOCMvpo7-ii8dRHK8aqnBCg8ZoDWQMtfvOELXDF8r8gm0Om9IpkQ_871pTfUkrZ0DA"
+    }
+  },
+  "entry_canonical_utf8": "{\"expires_at\":\"2026-09-22T08:30:00Z\",\"generated_at\":\"2026-08-23T08:30:00Z\",\"orgs\":[{\"active\":true,\"countries\":[\"RS\",\"DE\"],\"description\":\"Investigations desk. Line1\\nLine2 — Šaptač Центар ✓\",\"did\":\"did:peer:2.Ez6LSghwSE437wnDE1pt3X6hVDUQzSjsHzinpX3XFvMjRJ9u3.Vz6MkhhbR6xu5hBbrFzSdwbUJ9Dn9bkTaL8n6fNPKKXbAkqYW\",\"id\":\"org_demo_news\",\"kind\":\"media\",\"languages\":[\"en\",\"sr\",\"de\"],\"logo_url\":\"/orgs/org_demo_news/logo.png\",\"name\":\"Demo News \\\"Desk\\\"\",\"policy_url\":\"https://example.org/source-policy\",\"response_time_hint\":\"usually within 2 days\",\"retention_days\":90,\"topics\":[\"corruption\",\"politics\"],\"verification\":{\"did_web\":null,\"method\":\"manual\",\"verified_at\":\"2026-08-01T00:00:00Z\"},\"verified\":true,\"website\":\"https://example.org/news\"}],\"version\":7}",
+  "entry_sig_b64url": "FNt7yFcka_M3GRg8RB0EaOCMvpo7-ii8dRHK8aqnBCg8ZoDWQMtfvOELXDF8r8gm0Om9IpkQ_871pTfUkrZ0DA"
+}

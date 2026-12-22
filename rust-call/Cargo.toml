@@ -1,0 +1,51 @@
+[package]
+name = "navia-call"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "AGPL-3.0-only"
+publish = false
+description = "Nyx call media for the desktop: the LiveKit Rust SDK with the same per-frame encryption as the phones"
+
+# Own workspace and lock, like rust-tor: the media stack is large and builds apart from navia-core.
+[workspace]
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+# Pinned exactly: livekit 0.13.0 -> libwebrtc 0.5.0 -> webrtc-sys 0.4.0 -> webrtc-sys-build 0.3.22, which downloads the
+# libwebrtc build `webrtc-a6e4448` (webrtc-sdk/webrtc, m150_release), the same M150 line as the phones' 150.7871.10.
+# A bump must keep a libwebrtc whose binary contains "dropping frame with SIF trailer but unexpected payload" (the
+# `IsKnownSifPayload` guard in the frame cryptor); without it a frame ending in the SIF trailer plays unencrypted.
+livekit = { version = "=0.13.0", features = ["rustls-tls-webpki-roots"] }
+base64 = "0.22"
+hex = "0.4"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures = "0.3"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+thiserror = "2"
+# Same version as navia-core and navia-tor: the Kotlin bindings of the three libraries come from one uniffi-bindgen.
+uniffi = { version = "=0.28.3", default-features = false }
+zune-jpeg = "=0.5.15"
+nokhwa = { version = "=0.10.11", default-features = false, features = ["input-native"] }
+
+# The Rust KeyProviderOptions has no magic bytes, discard-when-not-ready or key size; patches/ adds them and
+# scripts/vendor.sh unpacks the three crates here with the patches applied (vendor/ is not committed).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Com"] }
+
+[patch.crates-io]
+livekit = { path = "vendor/livekit-0.13.0" }
+libwebrtc = { path = "vendor/libwebrtc-0.5.0" }
+webrtc-sys = { path = "vendor/webrtc-sys-0.4.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

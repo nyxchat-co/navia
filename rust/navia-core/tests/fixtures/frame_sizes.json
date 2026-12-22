@@ -1,0 +1,104 @@
+{
+  "about": "Frame lengths between one pair of DIDs minted with generate_did(service_uri, [mediator]): pack_routed's frame and its delivery per rung (floor 4096) and pack_direct's frame per rung (floor 2048). Written by navia-core's generate_golden; navia-wasm's frame_sizes test compares its packer to the same numbers.",
+  "did_len": 554,
+  "direct": [
+    {
+      "frame": 5649,
+      "rung": 2048
+    },
+    {
+      "frame": 8380,
+      "rung": 4096
+    },
+    {
+      "frame": 24764,
+      "rung": 16384
+    },
+    {
+      "frame": 90300,
+      "rung": 65536
+    },
+    {
+      "frame": 133991,
+      "rung": 98304
+    },
+    {
+      "frame": 177681,
+      "rung": 131072
+    },
+    {
+      "frame": 221372,
+      "rung": 163840
+    },
+    {
+      "frame": 265063,
+      "rung": 196608
+    },
+    {
+      "frame": 308753,
+      "rung": 229376
+    },
+    {
+      "frame": 352444,
+      "rung": 262144
+    },
+    {
+      "frame": 396135,
+      "rung": 294912
+    }
+  ],
+  "mediator_uri": "https://mediator.example.com",
+  "routed": [
+    {
+      "delivery": 12238,
+      "frame": 18052,
+      "rung": 4096
+    },
+    {
+      "delivery": 34083,
+      "frame": 47178,
+      "rung": 16384
+    },
+    {
+      "delivery": 121464,
+      "frame": 163686,
+      "rung": 65536
+    },
+    {
+      "delivery": 179719,
+      "frame": 241360,
+      "rung": 98304
+    },
+    {
+      "delivery": 237972,
+      "frame": 319030,
+      "rung": 131072
+    },
+    {
+      "delivery": 296227,
+      "frame": 396704,
+      "rung": 163840
+    },
+    {
+      "delivery": 354482,
+      "frame": 474377,
+      "rung": 196608
+    },
+    {
+      "delivery": 412735,
+      "frame": 552048,
+      "rung": 229376
+    },
+    {
+      "delivery": 470990,
+      "frame": 629721,
+      "rung": 262144
+    },
+    {
+      "delivery": 529244,
+      "frame": 707393,
+      "rung": 294912
+    }
+  ],
+  "service_uri": "https://mediator.example.com"
+}

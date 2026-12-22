@@ -1,0 +1,45 @@
+[package]
+name = "navia-tor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+arti-client = { version = "=0.48.0", default-features = false, features = ["tokio", "rustls", "compression", "onion-service-client", "bridge-client", "pt-client", "vanguards", "static-sqlite"] }
+tor-rtcompat = { version = "=0.48.0", default-features = false, features = ["tokio", "rustls"] }
+tor-socksproto = { version = "=0.48.0", default-features = false, features = ["proxy-handshake"] }
+# rustls needs an explicit process-level CryptoProvider; ring is already in the tree (via rustls-webpki).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tor-hscrypto = { version = "=0.48.0", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+sha2 = "0.10"
+# The proxy secret (src/secret.rs): OS randomness, a constant-time compare and a wipe on stop. All three
+# are already in the lock through Arti and ring.
+getrandom = "0.2"
+subtle = "2"
+zeroize = "1"
+thiserror = "2"
+# Same version as navia-core (0.28.3), without its default features (bindgen-side); bindings are generated from this
+# crate's cdylib with navia-core's `uniffi-bindgen` binary (library mode), so no `cli` feature here.
+uniffi = { version = "=0.28.3", default-features = false }
+
+[dev-dependencies]
+hex = "0.4"
+# `start_paused` for the authentication timeout test.
+tokio = { version = "1", features = ["test-util"] }
+serde_json = "1"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true

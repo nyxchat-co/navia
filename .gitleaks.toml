@@ -1,0 +1,17 @@
+# Secret-scan configuration. Run: gitleaks dir . --redact=100 -c .gitleaks.toml
+# Starts from the default rules. The allow-list below is by path only and covers
+# deterministic test vectors, fixtures and lockfile checksums; none of them is a credential.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test vectors, fixtures and lockfile checksums (public by construction)"
+paths = [
+  '''^rust/[^/]+/tests/''',
+  '''^rust/Cargo\.lock$''',
+  '''^rust-call/tests/''',
+  '''^rust-call/Cargo\.lock$''',
+  '''^rust/navia-wasm/src/blob/descriptor\.rs$''',
+  '''^docs/TROUBLESHOOTING\.md$''',
+]

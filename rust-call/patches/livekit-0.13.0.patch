@@ -1,0 +1,143 @@
+diff -ruN -x .cargo-ok a/src/room/e2ee/key_provider.rs livekit-0.13.0/src/room/e2ee/key_provider.rs
+--- a/src/room/e2ee/key_provider.rs
++++ livekit-0.13.0/src/room/e2ee/key_provider.rs	2026-12-13 12:10:13
+@@ -33,9 +33,12 @@
+ pub struct KeyProviderOptions {
+     pub ratchet_window_size: i32,
+     pub ratchet_salt: Vec<u8>,
++    pub uncrypted_magic_bytes: Vec<u8>,
+     pub failure_tolerance: i32,
+     pub key_ring_size: i32,
++    pub discard_frame_when_cryptor_not_ready: bool,
+     pub key_derivation_algorithm: KeyDerivationAlgorithm,
++    pub key_size: i32,
+ }
+ 
+ impl Default for KeyProviderOptions {
+@@ -46,6 +49,9 @@
+             failure_tolerance: DEFAULT_FAILURE_TOLERANCE,
+             key_ring_size: DEFAULT_KEY_RING_SIZE,
+             key_derivation_algorithm: DEFAULT_KEY_DERIVATION_ALGORITHM,
++            uncrypted_magic_bytes: Vec::new(),
++            discard_frame_when_cryptor_not_ready: false,
++            key_size: 128,
+         }
+     }
+ }
+@@ -67,6 +73,9 @@
+                 failure_tolerance: options.failure_tolerance,
+                 key_ring_size: options.key_ring_size,
+                 key_derivation_algorithm: options.key_derivation_algorithm,
++                uncrypted_magic_bytes: options.uncrypted_magic_bytes,
++                discard_frame_when_cryptor_not_ready: options.discard_frame_when_cryptor_not_ready,
++                key_size: options.key_size,
+             }),
+             latest_key_index: Arc::new(AtomicI32::new(0)),
+         }
+@@ -80,6 +89,9 @@
+             failure_tolerance: options.failure_tolerance,
+             key_ring_size: options.key_ring_size,
+             key_derivation_algorithm: options.key_derivation_algorithm,
++            uncrypted_magic_bytes: options.uncrypted_magic_bytes,
++            discard_frame_when_cryptor_not_ready: options.discard_frame_when_cryptor_not_ready,
++            key_size: options.key_size,
+         });
+         handle.set_shared_key(0, shared_key);
+         Self { handle, latest_key_index: Arc::new(AtomicI32::new(0)) }
+diff -ruN -x .cargo-ok a/src/room/mod.rs livekit-0.13.0/src/room/mod.rs
+--- a/src/room/mod.rs
++++ livekit-0.13.0/src/room/mod.rs	2026-12-13 12:10:13
+@@ -706,7 +706,10 @@
+         let rtc_engine = Arc::new(rtc_engine);
+ 
+         if let Some(key_provider) = e2ee_manager.key_provider() {
+-            key_provider.set_sif_trailer(join_response.sif_trailer);
++            // An empty trailer would wipe the magic bytes of the key provider options.
++            if !join_response.sif_trailer.is_empty() {
++                key_provider.set_sif_trailer(join_response.sif_trailer);
++            }
+         }
+ 
+         let pi = join_response.participant.unwrap();
+diff -ruN -x .cargo-ok a/src/rtc_engine/mod.rs livekit-0.13.0/src/rtc_engine/mod.rs
+--- a/src/rtc_engine/mod.rs	2026-12-13 12:10:13
++++ livekit-0.13.0/src/rtc_engine/mod.rs	2026-12-13 12:10:13
+@@ -52,6 +52,27 @@
+ mod rtc_events;
+ mod rtc_session;
+ 
++static SDP_FILTER: std::sync::OnceLock<fn(&str) -> String> = std::sync::OnceLock::new();
++
++/// Registers a function that rewrites every description the room's peer connections set, the local offers and the
++/// remote offers and answers. The first call wins.
++pub fn set_sdp_filter(filter: fn(&str) -> String) {
++    let _ = SDP_FILTER.set(filter);
++}
++
++pub(crate) fn filter_sdp(
++    description: libwebrtc::prelude::SessionDescription,
++) -> EngineResult<libwebrtc::prelude::SessionDescription> {
++    let Some(filter) = SDP_FILTER.get() else { return Ok(description) };
++    let sdp = description.to_string();
++    let filtered = filter(&sdp);
++    if filtered == sdp {
++        return Ok(description);
++    }
++    libwebrtc::prelude::SessionDescription::parse(&filtered, description.sdp_type())
++        .map_err(|_| EngineError::Internal("the filtered description does not parse".into()))
++}
++
+ // Re-exported to preserve the public `rtc_engine::RECONNECT_*` paths.
+ #[allow(deprecated)]
+ pub use reconnect_strategy::RECONNECT_BACKOFF_MULTIPLIER;
+diff -ruN -x .cargo-ok a/src/rtc_engine/peer_transport.rs livekit-0.13.0/src/rtc_engine/peer_transport.rs
+--- a/src/rtc_engine/peer_transport.rs	2026-12-13 12:10:13
++++ livekit-0.13.0/src/rtc_engine/peer_transport.rs	2026-12-13 12:10:13
+@@ -167,6 +167,7 @@
+         &self,
+         remote_description: SessionDescription,
+     ) -> EngineResult<()> {
++        let remote_description = super::filter_sdp(remote_description)?;
+         let mut inner = self.inner.lock().await;
+ 
+         if let Some(pending) = inner.pending_initial_offer.take() {
+@@ -248,7 +249,7 @@
+             .await?;
+ 
+         let mut inner = self.inner.lock().await;
+-        let munged = Self::munge_offer(&inner, offer);
++        let munged = Self::munge_offer(&inner, offer)?;
+         let offer = munged.offer.clone();
+         inner.pending_initial_offer = Some(munged);
+         Ok(Some(offer))
+@@ -570,7 +571,11 @@
+     }
+ 
+     /// Applies the local SDP munging to a freshly created offer.
+-    fn munge_offer(inner: &TransportInner, mut offer: SessionDescription) -> MungedOffer {
++    fn munge_offer(
++        inner: &TransportInner,
++        offer: SessionDescription,
++    ) -> EngineResult<MungedOffer> {
++        let mut offer = super::filter_sdp(offer)?;
+         let mut sdp = offer.to_string();
+ 
+         if inner.single_pc_mode {
+@@ -635,7 +640,7 @@
+             }
+         }
+ 
+-        MungedOffer { offer, has_start_bitrate }
++        Ok(MungedOffer { offer, has_start_bitrate })
+     }
+ 
+     pub async fn create_and_send_offer(&self, options: OfferOptions) -> EngineResult<()> {
+@@ -669,7 +674,7 @@
+         let options =
+             if inner.single_pc_mode { Self::single_pc_offer_options(options) } else { options };
+         let offer = self.peer_connection.create_offer(options).await?;
+-        let MungedOffer { offer, has_start_bitrate } = Self::munge_offer(&inner, offer);
++        let MungedOffer { offer, has_start_bitrate } = Self::munge_offer(&inner, offer)?;
+ 
+         self.peer_connection.set_local_description(offer.clone()).await?;
+ 

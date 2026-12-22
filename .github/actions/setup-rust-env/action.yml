@@ -1,0 +1,82 @@
+name: 'Setup Rust Environment'
+description: 'Configure Rust toolchain and cargo caching'
+inputs:
+  targets:
+    description: 'Rust targets to install (space-separated)'
+    required: false
+    default: ''
+  components:
+    description: 'Rust components to install (space-separated)'
+    required: false
+    default: ''
+  target-dir:
+    description: 'Target directory to cache, of the workspace the job builds'
+    required: false
+    default: 'rust/target'
+runs:
+  using: 'composite'
+  steps:
+    # Hosted ubuntu runners ship with toolchains we never use; drop them so large Rust builds fit on disk.
+    - name: Free disk space
+      if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+        df -h / | tail -1
+
+    - name: Install system dependencies
+      shell: bash
+      run: |
+        if command -v apt-get >/dev/null 2>&1; then
+          # Our own runners have them and no sudo
+          dpkg -s build-essential pkg-config libssl-dev >/dev/null 2>&1 \
+            || { sudo apt-get update -q; sudo apt-get install -y build-essential pkg-config libssl-dev; }
+        elif command -v brew >/dev/null 2>&1; then
+          # macOS dependencies are usually pre-installed
+          echo "macOS detected - using pre-installed dependencies"
+        fi
+        
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      with:
+        toolchain: 1.98.1
+        targets: ${{ inputs.targets }}
+        components: ${{ inputs.components }}
+
+    # Build scripts and installed tools are programs of the system they were built on (its CPU and its glibc), so the
+    # caches carry both, and the compiler.
+    - name: Name the caches
+      id: cache
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+        TARGET_DIR: ${{ inputs.target-dir }}
+        ARCH: ${{ runner.os }}-${{ runner.arch }}
+      run: |
+        system=$ARCH
+        if [ -f /etc/os-release ]; then system=$ARCH-$(. /etc/os-release; echo "$ID$VERSION_ID"); fi
+        rust=$(rustc -vV | sed -n 's/^release: //p')
+        echo "cargo=$system-cargo" >> "$GITHUB_OUTPUT"
+        echo "target=$system-$rust-$TARGET_DIR-$(tr ' ' '+' <<< "$TARGETS")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache cargo
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ~/.cargo/bin/
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ steps.cache.outputs.cargo }}-${{ hashFiles('**/Cargo.lock') }}-${{ inputs.targets }}
+        restore-keys: |
+          ${{ steps.cache.outputs.cargo }}-${{ hashFiles('**/Cargo.lock') }}-
+          ${{ steps.cache.outputs.cargo }}-
+
+    # One per lock file: the dependencies are most of a build, and the repository has 10 GB for all its caches
+    - name: Cache target directory
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ inputs.target-dir }}
+        key: ${{ steps.cache.outputs.target }}-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          ${{ steps.cache.outputs.target }}-${{ github.job }}-

@@ -1,0 +1,35 @@
+[package]
+name = "navia-diag"
+version = "6.8.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "Diagnostics without identity: the closed event table, the line grammar, the fixed-size age seal and the proof of work of a report upload. Pure and synchronous, builds for wasm"
+
+[features]
+default = []
+# Browser builds: getrandom's JS backend. navia-wasm turns it on for its whole tree anyway.
+wasm = ["getrandom/js"]
+
+[[bin]]
+name = "diag-render"
+path = "src/bin/diag-render.rs"
+
+[dependencies]
+# The age file is written here and not by the `age` crate, which adds a random "grease" stanza to
+# every file and so gives a different length each time (see src/seal.rs). Same primitives as age.
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+zeroize.workspace = true
+
+[dev-dependencies]
+# What opens the sealed file in the tests: the reference implementation, not our writer.
+age = { version = "0.12.1", default-features = false }
+proptest = "1"
+serde.workspace = true
+serde_json.workspace = true
