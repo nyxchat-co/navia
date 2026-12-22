@@ -1,6 +1,6 @@
 plugins {
     id("com.android.library") version "8.12.0"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
+    id("org.jetbrains.kotlin.android") version "2.5.0"
     id("maven-publish")
 }
 
@@ -53,11 +53,11 @@ android {
 
 dependencies {
     // JNA for UniFFI - matching nyx-android version
-    implementation("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
 
     // Kotlin - matching nyx-android versions
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.20")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
 
 // Task to build Rust libraries before Android build
