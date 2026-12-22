@@ -6,7 +6,7 @@ default-members = ["navia-core"]
 resolver = "2"
 
 [workspace.dependencies]
-uniffi = "0.28.2"
+uniffi = "0.33.0"
 # Using our fork with security fixes and quantum resistance
 navia-didcomm = { git = "https://github.com/nyxchat-co/navia-didcomm.git", tag = "v5.0.1" }
 navia-messaging = { git = "https://github.com/nyxchat-co/navia-didcomm.git", tag = "v5.0.1" }
@@ -14,12 +14,12 @@ askar-storage = { git = "https://github.com/openwallet-foundation/askar.git", ta
 async-trait = "0.1.83"
 serde_json = "1.0.132"
 serde = { version = "1.0.214", features = ["derive"] }
-did-peer = "0.6.3"
-affinidi-did-resolver-cache-sdk = "0.8.57"
+did-peer = "0.7.5"
+affinidi-did-resolver-cache-sdk = "0.10.4"
 thiserror = "2.0.6"
 tokio = { version = "1.47", features = ["rt", "rt-multi-thread", "macros"] }
 tempfile = "3.8"
-argon2 = { version = "0.5", features = ["zeroize"] }
+argon2 = { version = "0.6", features = ["zeroize"] }
 zeroize = { version = "1.7", features = ["derive"] }
 
 # The WASM build of navia-wasm (rust/navia-wasm/build.sh). A profile of its own, so the size
