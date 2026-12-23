@@ -105,7 +105,7 @@ jobs:
             {"platform":"linux-x64","runner":"RUNNER_LINUX_X64","hosted":"ubuntu-24.04","exe":""},
             {"platform":"linux-arm64","runner":"RUNNER_LINUX_ARM64","hosted":"ubuntu-24.04-arm","exe":""},
             {"platform":"macos-arm64","runner":"RUNNER_MAC","hosted":"macos-15","exe":""},
-            {"platform":"macos-x64","runner":"RUNNER_MAC_X64","hosted":"macos-15-intel","exe":""},
+            {"platform":"macos-x64","runner":"RUNNER_MAC_X64","hosted":"macos-15-intel","exe":"","java_arch":"x64"},
             {"platform":"windows-x64","runner":"RUNNER_WINDOWS","hosted":"windows-2025","exe":".exe"}]'
           pick() { jq -c --argjson all "${ALL:-false}" '[.[] | select($all or (.platform | startswith("linux")))]'; }
           echo "platforms=$(pick <<< "$platforms")" >> "$GITHUB_OUTPUT"
@@ -652,11 +652,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # The x64 natives need an x64 JVM, also on an Apple silicon runner (under Rosetta)
       - name: Setup JDK
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: '17'
           distribution: 'temurin'
+          architecture: ${{ matrix.java_arch }}
 
       - name: Download the jar
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
