@@ -691,14 +691,14 @@ jobs:
         with:
           node-version: '22'
 
-      # The versions come from build.sh, which pins them.
+      # The versions come from build.sh, which pins them; --force replaces a wasm-pack the runner image already has.
       - name: Install the pinned toolchain
         run: |
           RUST_VERSION=$(sed -n 's/^RUST_VERSION=//p' rust/navia-wasm/build.sh)
           WASM_PACK_VERSION=$(sed -n 's/^WASM_PACK_VERSION=//p' rust/navia-wasm/build.sh)
           [ -n "$RUST_VERSION" ] && [ -n "$WASM_PACK_VERSION" ] || { echo "build.sh pins no toolchain"; exit 1; }
           rustup toolchain install "$RUST_VERSION" --profile minimal -t wasm32-unknown-unknown
-          cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+          cargo install wasm-pack --locked --force --version "$WASM_PACK_VERSION"
 
       - name: Build navia-wasm
         run: rust/navia-wasm/build.sh
