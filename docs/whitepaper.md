@@ -1,6 +1,6 @@
 # Nyx Security Whitepaper
 
-Version of 12 December 2026. It describes navia 6.8.0, navia-didcomm 5.0.1, the mediator 1.11.1, the token issuer 0.4.0 and the Android and iOS apps built on them.
+Version of 12 December 2026. It describes navia 6.8.0, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
 
 This paper says how Nyx protects messages, what its servers can see, and where the protection stops. It is written for readers who want to check the claims against the code. Every statement was taken from the source. Where a statement is about a server whose source is not published, the paper says so.
 
@@ -234,7 +234,7 @@ The mediator relays ciphertext between accounts. It is the part of the system th
 - **For each forward, as it happens:** the sending account (the forward arrives on that account's socket), the recipient DID and so the recipient account, the time, and the size class.
 - **For a call:** that the calling account rings a callee DID, and when; and the size of each later call signal (section 6.3).
 - **Patterns:** how often two accounts exchange frames, when a device is online, and that a burst of equal-sized forwards to several accounts looks like a group message.
-- **Which DIDs are funded** for the current month (section 11).
+- **Which DIDs are funded** for the current month and the one before (section 11).
 
 The mediator is not told what kind of frame a forward carries. A text, a reaction, an edit, a delete request and a receipt are all padded ciphertext of the same shape. Clients do not negotiate capabilities with each other and send no frame-type hint to the mediator.
 
@@ -258,14 +258,14 @@ Do not read this paper as claiming that the mediator cannot learn the contact gr
 | Waiting call signals (ciphertext) on the call lane, each tagged with a hash of the per-direction call token | At most 24 hours, and at most 64 per callee. The tag names no account |
 | DID-to-account bindings | 90 days after the app last confirmed them |
 | Encrypted attachment blobs, with size, upload time and a keyed owner tag per blob | 30 days, or until deleted by the uploader |
-| Push registration: push token or endpoint and a device push key, both sealed; the DID and the token are indexed only as keyed HMACs | Until replaced; purged after 30 days without refresh |
-| Per-DID attributes: wake types and "callable" in clear, the DID's class sealed, a call verifier | Purged after 30 days without refresh |
+| Push registration: push token or endpoint and a device push key, both sealed; the DID and the token are indexed only as keyed HMACs | Until replaced; purged after 90 days without refresh |
+| Per-DID attributes: wake types and "callable" in clear, the DID's class sealed, a call verifier | Purged after 90 days without refresh |
 | The highest device epoch per account | 90 days after the last authentication |
 | Rate-limit and byte-budget counters of an account, named by a keyed hash under a key held in memory | Up to 26 hours. Counters of wakes: 48 hours |
 | Address-quota counters, named by a hash of the client address under a key held in memory | Up to 26 hours |
 | The ML-KEM public key of a pending invite, named by a keyed hash of its DID | 26 hours |
 | Word-code and recognition slots: a 16-byte id and a fixed-size ciphertext | The slot's lifetime, 5 minutes to 7 days |
-| Payment marks: keyed hashes of (month, kind, DID), and hashes of spent tokens | The month plus 2 days |
+| Payment marks: keyed hashes of (month, kind, DID), and hashes of spent tokens | A mark: until 2 days after the end of the month following its own, at most 71 days. The hash of a spent token: until 2 days after the end of its month, at most 40 days |
 | Wake log (Maximum level): a public list of pseudorandom 8-byte tags; the daily tag counter of a mailbox | The log serves 7 days and keeps 8; the counter 26 hours |
 | Link from a TURN username to an account | For the life of the credential, 10 minutes. The relay keeps no log |
 | Client network address | Not stored. A hash under a random key is held for upload and TURN quotas for at most 26 hours. The key exists only in the mediator's memory, changes daily and at every start, and is never written to disk, a replica or a backup |
@@ -324,7 +324,7 @@ The app deletes an account from Settings, after a confirmation and the PIN. It s
 
 - Uploaded attachments, 30 days after upload. A blob's owner tag is per blob, so the mediator cannot list an account's blobs.
 - Mailboxes (Maximum level) and whistle accounts, 90 days after last use. Each is an account of its own. Closing them in the same pass would let the mediator tie them to the main account, so the phone wipes them locally and they expire. A whistle already sent stays with the organisation until it is erased in the thread or the organisation's retention ends.
-- Payment marks, at the end of the month plus 2 days. Counters, within 48 hours.
+- Payment marks, 2 days after the end of the month following their own, at most 71 days after they were set. Counters, within 48 hours.
 - Backups of the mediator's database, 7 days. The token issuer's records, 12 months after the paid-through date (section 11.3).
 - A subscription. It is cancelled in the store.
 
@@ -623,7 +623,7 @@ Nyx is a paid service. The design goal is that paying does not link a payment id
 
 ### 11.2 Spending a token
 
-The app spends a token at the mediator to put a **mark** on one DID for the month. While a DID carries a mark, anyone who knows it may forward to it; a second kind of mark allows rings.
+The app spends a token at the mediator to put a **mark** on one DID for the month. While a DID carries a mark, anyone who knows it may forward to it; a second kind of mark allows rings. The first kind also counts through the following month, so a chat does not stop on the 1st before the app has renewed its mark; the second counts in its own month only.
 
 - The mediator holds public keys only. It verifies an ordinary RSA-PSS signature and cannot mint.
 - A mark is a keyed hash of the month, the kind and the DID. A spent token is kept as a hash. The store holds no DID, no account and no token, and no record of who paid.
