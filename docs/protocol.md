@@ -1187,7 +1187,7 @@ hours.
 The scanner:
 
 1. reads the invite's open slot and looks for an existing chat with the inviter (6.4). On a
-   match it opens that chat and sends nothing at all;
+   match with a chat that works it opens that chat and sends nothing at all;
 2. mints a fresh pairwise DID and advertises it;
 3. sends `prekey-get` for the invite DID and checks `SHA-256(kem) == kh`;
 4. starts a session from `{ik, otk, kem, caps}` (4.2);
@@ -1209,7 +1209,9 @@ on that DID, and answers in the new session with `navia/1.0/invite-accept`:
 - `shown` is present, and true, only when the code never left the screen it was shown on. It
   tells the scanner that a camera scan of this code happened in front of the inviter's device
   (6.6).
-- `known` is present only in the answer to a word code (6.3).
+- `known` names the inviter's chats (6.4). In the answer to a word code (6.3) it is the whole
+  set; in the answer to a QR code or a link it holds only the tags that say a chat can be
+  brought back. A 1.0 app sends it for a word code only.
 
 The invite DID becomes the inviter's pairwise DID for this contact. Its later advertises use
 class `chat`. Display names longer than 64 characters are cut by the receiver.
@@ -1294,7 +1296,8 @@ and its security rests on being used once and soon.
 
 Scanning the code of someone who is already a contact must not make a second chat, and must
 not tell the owner who scanned. Every chat made from a code holds the 32-byte pair secret of
-that code.
+that code. The secret is never in the code itself: it travels once, inside the ratchet, in the
+`invite-accept`, so only the two ends of the chat hold it.
 
 ```
 tag = HMAC-SHA-256(pair, "nyx-known/3" || 0x00 || code_did || 0x00 || nonce)[0..6]
@@ -1315,7 +1318,8 @@ blob = nonce (12) || AES-256-GCM(key, nonce, set, aad = id)        3100 bytes
 
 stored with `slot-put` and `"open": true` for the lifetime of the code. The scanner reads it
 with `slot-get`, opens it, and computes the tag under the pair secret of each of its own
-chats. On a match it opens the existing chat and sends nothing: no advertise, no `invite`.
+chats. On a match with a chat that works it opens the existing chat and sends nothing: no
+advertise, no `invite`.
 
 **Word codes** have no slot to read before the request. The set travels in `known` of the
 `invite-accept`. After the accept, a requester that finds a match sends, in the chat that
@@ -1332,6 +1336,40 @@ proof = HMAC-SHA-256(pair of the chat that stays, "nyx-merge/1" || 0x00 || did_n
 
 Both ends fold the new chat into the old one. The receiver folds only on a valid proof and
 only a chat that has exactly those two DIDs.
+
+**A chat a restore left dead.** After a restore a chat has no session until the peer is heard
+from (7.5). When the peer moved to another DID after the backup was made (2.5), it never gets
+one: what the restored device sends goes to a DID nobody reads, and the peer writes to it from a
+DID it does not know. A chat without a session is **silent**. A set therefore holds two kinds of
+tag:
+
+```
+works = HMAC-SHA-256(pair, "nyx-known/3" || 0x00 || code_did || 0x00 || nonce)[0..6]
+mends = HMAC-SHA-256(pair, "nyx-known/4" || 0x00 || code_did || 0x00 || nonce)[0..6]
+```
+
+The owner puts in `works` for a chat that has a session, `mends` alone for a silent one, and then
+`mends` for each chat that works, as far as the 512 places reach. The scanner:
+
+- opens the existing chat and sends nothing only when the set has `works` and its own side has a
+  session. A blocked chat is recognised by either tag;
+- otherwise answers the code as it would a stranger's, up to the `invite-accept`;
+- then, when `known` has `mends` for a chat of its own that is silent on either end, has the old
+  chat go on with the two DIDs, the pair secret and the verification of the new one. The old
+  chat keeps its messages, now filed under the new DIDs, and the new one is gone.
+
+It sends `contact-merge` in the new chat, with that chat's own two DIDs as `did_new_self` and
+`did_new_peer` and with `proof` keyed by the pair secret of the **old** chat. A receiver that is
+named the two DIDs of the very chat the frame arrived in looks for the kept chat whose secret
+gives that proof, and does the same. A frame that arrives before the receiver's side of the new
+chat is active waits for it. Each side then owes the other a resend (7.5), and the side that was
+not silent reports a new device to the user, unless the code was read in person.
+
+Only the other end of the old chat holds its secret, so a person who saw the code and answered it
+first gets a chat of their own and cannot take over an existing one. A blocked or hidden chat is
+never brought back. A 1.0 app knows neither `nyx-known/4` nor this use of `contact-merge`. When
+the device that was not restored runs 1.0, both sides keep the new chat beside the old one. A
+restored device on 1.0 that scans still opens its dead chat, until it is updated.
 
 ### 6.5 Lifetimes
 
@@ -1698,8 +1736,10 @@ match `kind`), `contacts` (a direct chat only, at most one row), `group_members`
 every `group_id` equal to `conv`) and `conversation_avatars` (every `conversation_id` equal to
 `conv`); each table appears at most once. The writer blanks what is a secret or per device in the
 `conversations` row: the pairing secret, the scan nonce and intake, the draft and the unread
-counters. A receiver that already has a conversation with that id skips the row; it files the
-others whole or not at all, and drops a row whose records are not exactly these.
+counters. A receiver that already has a conversation with that id skips the row, unless the row
+gives a direct chat two other DIDs: the main device brought the chat back with a new invite (6.4)
+and sent the item again, and the receiver moves the chat to those DIDs in the same way. It files
+the others whole or not at all, and drops a row whose records are not exactly these.
 
 **Who may send what.** Only the main device sends `lists`, `snapshot`, `tokens`, `ring`, `answer`,
 `recv`, `unlink` and `account-delete`. Only a linked device sends `device-keys` and `ask`, and only
@@ -1750,7 +1790,7 @@ frame needs a proven sender.
 | `navia/1.0/group-members` | by the inviter to every member it knows, after an accept | `{"group_id", "members": [{"name", "did", "admin"?: true}]}` |
 | `navia/1.0/group-info` | by the creator | `{"group_id", "name": {"rev", "value"}, "avatar": {"rev", "jpeg"}}` |
 | `navia/1.0/group-leave` | by the leaving member to every member it knows | `{"group_id", "erase"?: true}` |
-| `navia/1.0/group-remove` | by the creator | `{"group_id", "did"}` |
+| `navia/1.0/group-remove` | by the creator | `{"group_id", "did", "left"?: true}` |
 
 `group-invite` members:
 
@@ -1803,6 +1843,14 @@ existing group DID.
   MUST ignore `group-remove` and `group-info` from anyone else.
 - A removal that arrives before the receiver knows the creator is held, and applied when a
   roster names the creator.
+- The creator sends a `group-remove` again to a member that comes back after 29 days without a
+  frame, for each member that was removed or left meanwhile. `"left": true` says that the member
+  left by itself. The receiver honours it only within 31 days after an absence of its own; at any
+  other time it shows a removal, so a creator cannot pass a removal off as a leave. A 1.0 app
+  ignores `left` and shows a removal.
+- A `group-remove` made on a linked device of the creator reaches the creator's other devices as a
+  `sent` item (7.7). A device applies it only while the sender is on the account's device list for
+  that group.
 - A member that was removed or left is no longer sent to, and its sessions are deleted.
 
 ### 8.5 Messages
@@ -2416,7 +2464,7 @@ Version identifiers that appear on the wire or in key derivation:
 | `navia-ratchet/1.0/msg` body `v` | 1 |
 | Handshake label | `NYX-PQXDH-v2 …` |
 | Post-quantum ratchet labels | `NYX-SPQR-v3 …` |
-| Recognition tags | `nyx-known/3` |
+| Recognition tags | `nyx-known/3`, `nyx-known/4` |
 | Word codes | `nyx-code/1` |
 | Call feature, ring token labels | `call/2`, `navia/call-token/1`, `navia/call-verifier/1` |
 | Device list | magic `NYXD`, format 1, signature label `nyx-devices/v1` |
