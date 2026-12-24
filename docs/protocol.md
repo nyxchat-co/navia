@@ -219,7 +219,9 @@ writing anything:
 It then, in one transaction, replaces the ratchet pair `(own DID, O)` by `(own DID, N)` on a
 fresh session from `rk`, and files the peer's messages, reactions and quotes under `N`. There
 is no acknowledgement: the receiver's next frame to `N` is the confirmation. A later frame
-from `O` comes from an unknown peer and is dropped.
+from `O` comes from an unknown peer and is dropped, with one exception. For a direct chat the
+receiver keeps `O` and the `created_time` of the rebind, one former DID per chat, because the
+mover may restore a backup made before the move and then speaks as `O` again (4.10).
 
 **Groups.** A member moves its group DID in the same way: it sends a `did-rebind` to every
 other member, each inside the session of that pair, and the receiver replaces the member's
@@ -640,6 +642,16 @@ send, it sends an inner message of type `navia-ratchet/1.0/hello` with an empty 
 
 An identity key that differs from the pinned one is accepted and reported to the user as a
 new device (2.3). It also starts a new device-list generation for that root (7.6).
+
+**An `init` from a DID the peer moved away from.** An `init` from `O` is accepted when its reason
+is `restored`, its recipient is the receiver's DID in the active direct chat whose peer moved from
+`O` last (2.5), and its `created_time` is later than that of the rebind; the age, the bundle and the
+10-minute limit are checked as above, the limit over both DIDs. In one transaction the receiver
+drops the pair `(own DID, N)`, takes the `init` as one from a new device, files the peer's messages
+and devices under `O` again, and forgets that `O` was a former DID. It owes the history of 7.5. An
+`init` that is refused changes nothing, and every other frame from `O` is dropped. Without the
+`created_time` rule the mediator could replay an old `init` of `O` and cut the chat off. A 1.0 app
+keeps no former DID and drops the `init`.
 
 An `init` to a group DID from a DID that no roster names yet is held in memory (at most 64,
 for 10 minutes) until a roster names it.
