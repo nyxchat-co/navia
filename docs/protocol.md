@@ -1,8 +1,8 @@
 # Nyx Protocol Specification
 
 Version of 2026-12-12. It describes navia 6.8.0, navia-didcomm and navia-messaging 5.0.1, the
-mediator 1.11.1, the token issuer 0.4.0, ratchet envelope version 3, and the Android and iOS
-apps of the same date.
+mediator 1.11.1 (payment marks as of 1.19.0), the token issuer 0.4.0, ratchet envelope version 3,
+and the Android and iOS apps of the same date.
 
 This document states what Nyx clients, the mediator, the payment issuer and the organisation
 gateway put on the wire, in enough detail to write a client that interoperates. It states
@@ -1021,15 +1021,16 @@ with an anonymous token (section 13). The mediator stores no payer and no accoun
 - `ok`: the mark was set and the token is spent. `already`: the DID carries the mark; the
   token is not spent. `spent`: the token was used before. `invalid`: the token does not
   verify, or is for another epoch. `gone`: the DID is bound to no account.
-- A token is accepted from 7 days before its epoch until the epoch ends. Marks and spent
-  tokens lapse 2 days after the epoch.
+- A token is accepted from 7 days before its epoch until the epoch ends. An `in` mark
+  counts in its epoch and in the next one; every other mark counts in its epoch only. Marks lapse
+  2 days after the next epoch ends, spent tokens 2 days after their own.
 
 While marks are enforced, the mediator answers `payment_required` to:
 
-- a forward whose `next` has no `in` mark for the current epoch;
+- a forward whose `next` has no `in` mark for the current or the previous epoch;
 - a `call-relay` with a ring wake whose `next` has no `ring` mark for the current epoch;
-- a `call-relay` without a ring wake whose `next` holds neither an `in` nor a `ring` mark for the
-  current epoch.
+- a `call-relay` without a ring wake whose `next` holds neither an `in` mark for the
+  current or the previous epoch nor a `ring` mark for the current one.
 
 The mediator keeps no window between two accounts. Before an offer, the caller funds an `in` mark
 on its own DID, so that the callee's answer and candidates, which are call relays to that DID,
@@ -2470,6 +2471,6 @@ Version identifiers that appear on the wire or in key derivation:
 | Ring wait before a wake / offer too old to ring | 6 seconds / 50 seconds |
 | TURN credential lifetime / live per account | 600 seconds / 4 |
 | Payment batch / batches per credential per epoch / token / epoch | 1024 tokens / 3 / 354 bytes / one UTC month |
-| Token acceptance / mark lapse | from 7 days before the epoch / 2 days after it |
+| Token acceptance / mark lapse / spent token lapse | from 7 days before the epoch / 2 days after the next epoch / 2 days after the epoch |
 | Issuer records | deleted 12 months after the paid-through date |
 | Account close: DIDs per page / frames an hour | 64 / 200 |
