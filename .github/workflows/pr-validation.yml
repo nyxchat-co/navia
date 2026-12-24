@@ -27,7 +27,7 @@ jobs:
   # Detect which parts of the codebase changed
   changes:
     name: Detect Changes
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -96,17 +96,17 @@ jobs:
           ALL: ${{ inputs.all_platforms }}
         run: |
           platforms='[
-            {"platform":"linux-x64","runner":"RUNNER_LINUX_X64","hosted":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","jar":true},
-            {"platform":"linux-arm64","runner":"RUNNER_LINUX_ARM64","hosted":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","jar":false},
-            {"platform":"macos-arm64","runner":"RUNNER_MAC","hosted":"macos-15","target":"aarch64-apple-darwin","jar":false},
-            {"platform":"macos-x64","runner":"RUNNER_MAC","hosted":"macos-15","target":"x86_64-apple-darwin","jar":false},
-            {"platform":"windows-x64","runner":"RUNNER_WINDOWS","hosted":"windows-2025","target":"x86_64-pc-windows-msvc","jar":false}]'
+            {"platform":"linux-x64","hosted":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","jar":true},
+            {"platform":"linux-arm64","hosted":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","jar":false},
+            {"platform":"macos-arm64","hosted":"macos-15","target":"aarch64-apple-darwin","jar":false},
+            {"platform":"macos-x64","hosted":"macos-15","target":"x86_64-apple-darwin","jar":false},
+            {"platform":"windows-x64","hosted":"windows-2025","target":"x86_64-pc-windows-msvc","jar":false}]'
           test_platforms='[
-            {"platform":"linux-x64","runner":"RUNNER_LINUX_X64","hosted":"ubuntu-24.04","exe":""},
-            {"platform":"linux-arm64","runner":"RUNNER_LINUX_ARM64","hosted":"ubuntu-24.04-arm","exe":""},
-            {"platform":"macos-arm64","runner":"RUNNER_MAC","hosted":"macos-15","exe":""},
-            {"platform":"macos-x64","runner":"RUNNER_MAC_X64","hosted":"macos-15-intel","exe":"","java_arch":"x64"},
-            {"platform":"windows-x64","runner":"RUNNER_WINDOWS","hosted":"windows-2025","exe":".exe"}]'
+            {"platform":"linux-x64","hosted":"ubuntu-24.04","exe":""},
+            {"platform":"linux-arm64","hosted":"ubuntu-24.04-arm","exe":""},
+            {"platform":"macos-arm64","hosted":"macos-15","exe":""},
+            {"platform":"macos-x64","hosted":"macos-15-intel","exe":"","java_arch":"x64"},
+            {"platform":"windows-x64","hosted":"windows-2025","exe":".exe"}]'
           pick() { jq -c --argjson all "${ALL:-false}" '[.[] | select($all or (.platform | startswith("linux")))]'; }
           echo "platforms=$(pick <<< "$platforms")" >> "$GITHUB_OUTPUT"
           echo "test_platforms=$(pick <<< "$test_platforms")" >> "$GITHUB_OUTPUT"
@@ -114,7 +114,7 @@ jobs:
   # Quick checks that should fail fast
   quick-checks:
     name: Quick Checks
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true'
@@ -159,7 +159,7 @@ jobs:
   # Rust tests - run in parallel with Android build
   rust-tests:
     name: Rust Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -184,7 +184,7 @@ jobs:
   # pinned crates and the pinned libwebrtc build, each against a SHA-256, and applies the patches; the test run is offline.
   call-tests:
     name: Call Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     needs: changes
     if: (needs.changes.outputs.call == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -237,7 +237,7 @@ jobs:
   # Linux legs take it from apt.llvm.org and still link against glibc 2.35.
   call-natives:
     name: Call Natives (${{ matrix.platform }})
-    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    runs-on: ${{ matrix.hosted }}
     timeout-minutes: 90
     # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
     container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
@@ -321,7 +321,7 @@ jobs:
   # tests/network.rs needs a C tor container and stays #[ignore].
   tor-tests:
     name: Tor Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     needs: changes
     if: (needs.changes.outputs.tor == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -363,7 +363,7 @@ jobs:
   # read-only (no -mod=mod), so an incomplete go.sum fails here instead of being filled in silently.
   pt-tests:
     name: PT Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     needs: changes
     if: (needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -406,7 +406,7 @@ jobs:
   # not build it (rust/Cargo.toml default-members), so this is the only job that does.
   wasm-tests:
     name: Wasm Tests
-    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -450,7 +450,7 @@ jobs:
   # navia-core's jobs do not build it.
   ratchet-tests:
     name: Ratchet Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -483,7 +483,7 @@ jobs:
   # the wasm build check. Not a default member either; navia-core and navia-wasm depend on it.
   diag-tests:
     name: Diag Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -517,7 +517,7 @@ jobs:
   # AAR build compiles the bindings but runs nothing, so this is the only Kotlin-side test.
   kotlin-ratchet-tests:
     name: Kotlin Ratchet Tests
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -546,7 +546,7 @@ jobs:
   # android/jvm-tests against these artefacts, and the release takes them as they are.
   desktop-natives:
     name: Desktop Natives (${{ matrix.platform }})
-    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    runs-on: ${{ matrix.hosted }}
     timeout-minutes: 90
     # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
     container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
@@ -625,7 +625,7 @@ jobs:
   # OS). One leg per OS the desktop app runs on, macOS on both CPUs; the natives are those of the runner.
   desktop-tests:
     name: Desktop Tests (${{ matrix.platform }})
-    runs-on: ${{ vars[matrix.runner] || matrix.hosted }}
+    runs-on: ${{ matrix.hosted }}
     timeout-minutes: 45
     # Ubuntu 22.04 for its glibc (2.35), whatever the runner has
     container: ${{ startsWith(matrix.platform, 'linux') && 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f' || '' }}
@@ -720,7 +720,7 @@ jobs:
   # (release-and-publish.yml, wasm-release) builds with the same script.
   wasm-reproducible:
     name: Wasm Reproducible Build
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -764,7 +764,7 @@ jobs:
   # in the check that fails. The same slices go into the XCFramework below.
   ios-build:
     name: iOS Build (${{ matrix.target }})
-    runs-on: ${{ vars.RUNNER_MAC || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 60
     needs: [changes, quick-checks]
     if: inputs.all_platforms && !cancelled() && !failure()
@@ -803,7 +803,7 @@ jobs:
   # release takes the navia-ios-spm artifact this job uploads.
   ios-package:
     name: iOS Package & Test
-    runs-on: ${{ vars.RUNNER_MAC || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 90
     needs: [changes, quick-checks]
     if: inputs.all_platforms && !cancelled() && !failure()
@@ -945,7 +945,7 @@ jobs:
   # downloads what each of them uploads, so none of them may be skipped while it runs.
   android-build:
     name: Android Build (${{ matrix.arch }})
-    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -1067,7 +1067,7 @@ jobs:
   # symbols. The Kotlin bindings (uniffi.navia_tor) come from the arm64-v8a job.
   tor-android-build:
     name: Tor Android Build (${{ matrix.arch }})
-    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -1144,7 +1144,7 @@ jobs:
   # an app can hold one gomobile library. The release publishes it as com.nyx:navia-pt.
   pt-android-build:
     name: PT Android Build
-    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -1186,7 +1186,7 @@ jobs:
   # Collect Android artifacts and build final AAR
   android-package:
     name: Android Package & Test
-    runs-on: ${{ vars.RUNNER_LINUX_X64 || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [changes, android-build, tor-android-build, pt-android-build]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.tor == 'true' || needs.changes.outputs.pt == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
@@ -1368,7 +1368,7 @@ jobs:
   # Security and quality checks - can run in parallel with builds
   quality-checks:
     name: Quality Checks
-    runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     needs: [changes, quick-checks]
     if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
