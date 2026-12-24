@@ -220,8 +220,12 @@ It then, in one transaction, replaces the ratchet pair `(own DID, O)` by `(own D
 fresh session from `rk`, and files the peer's messages, reactions and quotes under `N`. There
 is no acknowledgement: the receiver's next frame to `N` is the confirmation. A later frame
 from `O` comes from an unknown peer and is dropped, with one exception. For a direct chat the
-receiver keeps `O` and the `created_time` of the rebind, one former DID per chat, because the
-mover may restore a backup made before the move and then speaks as `O` again (4.10).
+receiver keeps `O` and a time with it, one former DID per chat, because the mover may restore a
+backup made before the move and then speaks as `O` again (4.10). The time is the later of two: the
+DIDComm `created_time` of the ratchet frame that carried the rebind, and that of the last `init`
+accepted from `O`. Both were written by the mover, so how long the rebind waited for the receiver
+does not count. The second is read before the pair of `O` is dropped, since that drops the record
+of it.
 
 **Groups.** A member moves its group DID in the same way: it sends a `did-rebind` to every
 other member, each inside the session of that pair, and the receiver replaces the member's
@@ -645,14 +649,20 @@ new device (2.3). It also starts a new device-list generation for that root (7.6
 
 **An `init` from a DID the peer moved away from.** An `init` from `O` is accepted when its reason
 is `restored`, its recipient is the receiver's DID in the active direct chat whose peer moved from
-`O` last (2.5), and its `created_time` is later than that of the rebind; the age, the bundle and the
-10-minute limit are checked as above, the limit over both DIDs. In one transaction the receiver
+`O` last (2.5), and its `created_time` is later than the time kept with `O`; the age, the bundle and
+the 10-minute limit are checked as above, the limit over both DIDs. In one transaction the receiver
 drops the pair `(own DID, N)`, takes the `init` as one from a new device, files the peer's messages
-and devices under `O` again, and forgets that `O` was a former DID. It always reports a new device
-to the user and clears the verification of the chat, whatever the identity key. It owes the history
-of 7.5. An `init` that is refused changes nothing, and every other frame from `O` is dropped. Without
-the `created_time` rule the mediator could replay an old `init` of `O` and cut the chat off. A 1.0
-app keeps no former DID and drops the `init`.
+and devices under `O` again, and forgets both `N` and that `O` was a former DID. It always reports a
+new device to the user and clears the verification of the chat, whatever the identity key. A blocked
+chat stays blocked. The history of 7.5 is owed as for any `init` that brings a new identity key: the
+Android app sends it, the iOS app does not. An `init` that is refused changes nothing, and every
+other frame from `O` is dropped. The time kept with `O` is what stops the mediator from delivering
+an old `init` of `O` again and moving the chat to an address whose keys the peer has deleted.
+
+Each device of the receiver decides this for itself, so the devices of one account can disagree
+after it. A device on a 1.0 app kept no former DID and drops the `init`, and a device that the
+restored backup did not list is sent none. Such a device stays on `N`, which nobody may read any
+more, while the others are on `O` again. Only a new invite brings them together.
 
 What proves the sender is the DIDComm authcrypt layer of the `init` (3.1), made with the private
 key-agreement key of `O` itself; the pair secret plays no part. Only the peer's own phone and its
