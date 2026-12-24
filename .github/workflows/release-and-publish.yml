@@ -46,7 +46,7 @@ jobs:
           df -h
       
       - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -155,7 +155,7 @@ jobs:
 
       - name: Download Android artifacts from PR validation
         if: steps.check_tag.outputs.EXISTS == 'false'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ steps.validation_run.outputs.RUN_ID }}
@@ -167,7 +167,7 @@ jobs:
       # navia-tor's libraries (libnavia_tor.so) go into the same AAR as navia-core's.
       - name: Download navia-tor Android artifacts from PR validation
         if: steps.check_tag.outputs.EXISTS == 'false'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ steps.validation_run.outputs.RUN_ID }}
@@ -179,7 +179,7 @@ jobs:
       # go-pt's navia-pt.aar, released as its own asset (navia-pt-<version>.aar).
       - name: Download navia-pt.aar from PR validation
         if: steps.check_tag.outputs.EXISTS == 'false'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ steps.validation_run.outputs.RUN_ID }}
@@ -191,7 +191,7 @@ jobs:
       # libraries above; the AAR carries them, built from the libraries and bindings of one run.
       - name: Download the Kotlin bindings from PR validation
         if: steps.check_tag.outputs.EXISTS == 'false'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ steps.validation_run.outputs.RUN_ID }}
@@ -350,7 +350,7 @@ jobs:
       - name: Create GitHub Release
         if: steps.check_tag.outputs.EXISTS == 'false'
         id: create_release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -439,7 +439,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       
@@ -455,7 +455,7 @@ jobs:
       # release-and-publish job picked it and checked this artifact exists.
       - name: Download navia-ios-spm from PR validation
         if: needs.release-and-publish.outputs.tag_created == 'true'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
@@ -511,7 +511,7 @@ jobs:
 
       - name: Upload the iOS assets to the release
         if: needs.release-and-publish.outputs.tag_created == 'true'
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -540,7 +540,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -552,7 +552,7 @@ jobs:
           echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Download the desktop jar from PR validation
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
@@ -561,7 +561,7 @@ jobs:
           if_no_artifact_found: fail
 
       - name: Download the desktop natives from PR validation
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
@@ -571,7 +571,7 @@ jobs:
           if_no_artifact_found: fail
 
       - name: Download the call library from PR validation
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           workflow: pr-validation.yml
           run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
@@ -624,7 +624,7 @@ jobs:
           ls -la desktop-release
 
       - name: Upload the desktop assets to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -661,7 +661,7 @@ jobs:
       version: ${{ steps.version.outputs.RAW_VERSION }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -687,7 +687,7 @@ jobs:
 
       # build.sh runs the module in Node
       - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -707,7 +707,7 @@ jobs:
         run: rust/navia-wasm/package.sh "${{ steps.version.outputs.RAW_VERSION }}"
 
       - name: Upload the package
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: navia-wasm-release
           path: |
@@ -726,14 +726,14 @@ jobs:
       contents: write
     steps:
       - name: Download the package
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: navia-wasm-release
           path: wasm-release
 
       # A re-run replaces same-name assets (softprops overwrites them).
       - name: Attach the tarball and digests to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
