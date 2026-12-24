@@ -648,10 +648,17 @@ is `restored`, its recipient is the receiver's DID in the active direct chat who
 `O` last (2.5), and its `created_time` is later than that of the rebind; the age, the bundle and the
 10-minute limit are checked as above, the limit over both DIDs. In one transaction the receiver
 drops the pair `(own DID, N)`, takes the `init` as one from a new device, files the peer's messages
-and devices under `O` again, and forgets that `O` was a former DID. It owes the history of 7.5. An
-`init` that is refused changes nothing, and every other frame from `O` is dropped. Without the
-`created_time` rule the mediator could replay an old `init` of `O` and cut the chat off. A 1.0 app
-keeps no former DID and drops the `init`.
+and devices under `O` again, and forgets that `O` was a former DID. It always reports a new device
+to the user and clears the verification of the chat, whatever the identity key. It owes the history
+of 7.5. An `init` that is refused changes nothing, and every other frame from `O` is dropped. Without
+the `created_time` rule the mediator could replay an old `init` of `O` and cut the chat off. A 1.0
+app keeps no former DID and drops the `init`.
+
+What proves the sender is the DIDComm authcrypt layer of the `init` (3.1), made with the private
+key-agreement key of `O` itself; the pair secret plays no part. Only the peer's own phone and its
+backups from before the move hold that key. Whoever opens such a backup can therefore take the chat
+back, as with any restore of a chat that never moved, which is what the report to the user and the
+cleared verification are for.
 
 An `init` to a group DID from a DID that no roster names yet is held in memory (at most 64,
 for 10 minutes) until a roster names it.
@@ -1199,7 +1206,7 @@ hours.
 The scanner:
 
 1. reads the invite's open slot and looks for an existing chat with the inviter (6.4). On a
-   match with a chat that works it opens that chat and sends nothing at all;
+   match it opens that chat and sends nothing at all;
 2. mints a fresh pairwise DID and advertises it;
 3. sends `prekey-get` for the invite DID and checks `SHA-256(kem) == kh`;
 4. starts a session from `{ik, otk, kem, caps}` (4.2);
@@ -1221,9 +1228,7 @@ on that DID, and answers in the new session with `navia/1.0/invite-accept`:
 - `shown` is present, and true, only when the code never left the screen it was shown on. It
   tells the scanner that a camera scan of this code happened in front of the inviter's device
   (6.6).
-- `known` names the inviter's chats (6.4). In the answer to a word code (6.3) it is the whole
-  set; in the answer to a QR code or a link it holds only the tags that say a chat can be
-  brought back. A 1.0 app sends it for a word code only.
+- `known` is present only in the answer to a word code (6.3).
 
 The invite DID becomes the inviter's pairwise DID for this contact. Its later advertises use
 class `chat`. Display names longer than 64 characters are cut by the receiver.
@@ -1309,7 +1314,7 @@ and its security rests on being used once and soon.
 Scanning the code of someone who is already a contact must not make a second chat, and must
 not tell the owner who scanned. Every chat made from a code holds the 32-byte pair secret of
 that code. The secret is never in the code itself: it travels once, inside the ratchet, in the
-`invite-accept`, so only the two ends of the chat hold it.
+`invite-accept`.
 
 ```
 tag = HMAC-SHA-256(pair, "nyx-known/3" || 0x00 || code_did || 0x00 || nonce)[0..6]
@@ -1330,8 +1335,7 @@ blob = nonce (12) || AES-256-GCM(key, nonce, set, aad = id)        3100 bytes
 
 stored with `slot-put` and `"open": true` for the lifetime of the code. The scanner reads it
 with `slot-get`, opens it, and computes the tag under the pair secret of each of its own
-chats. On a match with a chat that works it opens the existing chat and sends nothing: no
-advertise, no `invite`.
+chats. On a match it opens the existing chat and sends nothing: no advertise, no `invite`.
 
 **Word codes** have no slot to read before the request. The set travels in `known` of the
 `invite-accept`. After the accept, a requester that finds a match sends, in the chat that
@@ -1349,39 +1353,24 @@ proof = HMAC-SHA-256(pair of the chat that stays, "nyx-merge/1" || 0x00 || did_n
 Both ends fold the new chat into the old one. The receiver folds only on a valid proof and
 only a chat that has exactly those two DIDs.
 
-**A chat a restore left dead.** After a restore a chat has no session until the peer is heard
-from (7.5). When the peer moved to another DID after the backup was made (2.5), it never gets
-one: what the restored device sends goes to a DID nobody reads, and the peer writes to it from a
-DID it does not know. A chat without a session is **silent**. A set therefore holds two kinds of
-tag:
+**What the pair secret proves.** Only that somebody has read the storage of one of the two
+sides. Both ends hold it, it lies in the conversations of every backup of either, a device linked
+by a main device before 1.0.2 was given it, and it never changes. It is good enough for folding two
+chats that both work, where the frame also comes from the proven peer of the old chat. It is **not a
+proof of identity**, and a client MUST NOT move an existing chat to other DIDs, or carry a
+verification over, because of it.
 
-```
-works = HMAC-SHA-256(pair, "nyx-known/3" || 0x00 || code_did || 0x00 || nonce)[0..6]
-mends = HMAC-SHA-256(pair, "nyx-known/4" || 0x00 || code_did || 0x00 || nonce)[0..6]
-```
+**A chat without a session.** After a restore a chat has no session until the peer is heard from
+(7.5). When the peer moved to another DID after the backup was made (2.5), it may never get one:
+what the restored device sends goes to a DID nobody reads. From 1.0.2 a client leaves such a
+chat out of its set, and does not recognise a code by it unless the contact is blocked. The invite is
+then answered like a stranger's. Both people get a separate new chat that works, with a pair secret
+and a verification of its own; the old chat stays as it is and can still be read. Nothing tells the
+two people that it is the same contact.
 
-The owner puts in `works` for a chat that has a session, `mends` alone for a silent one, and then
-`mends` for each chat that works, as far as the 512 places reach. The scanner:
-
-- opens the existing chat and sends nothing only when the set has `works` and its own side has a
-  session. A blocked chat is recognised by either tag;
-- otherwise answers the code as it would a stranger's, up to the `invite-accept`;
-- then, when `known` has `mends` for a chat of its own that is silent on either end, has the old
-  chat go on with the two DIDs, the pair secret and the verification of the new one. The old
-  chat keeps its messages, now filed under the new DIDs, and the new one is gone.
-
-It sends `contact-merge` in the new chat, with that chat's own two DIDs as `did_new_self` and
-`did_new_peer` and with `proof` keyed by the pair secret of the **old** chat. A receiver that is
-named the two DIDs of the very chat the frame arrived in looks for the kept chat whose secret
-gives that proof, and does the same. A frame that arrives before the receiver's side of the new
-chat is active waits for it. Each side then owes the other a resend (7.5), and the side that was
-not silent reports a new device to the user, unless the code was read in person.
-
-Only the other end of the old chat holds its secret, so a person who saw the code and answered it
-first gets a chat of their own and cannot take over an existing one. A blocked or hidden chat is
-never brought back. A 1.0 app knows neither `nyx-known/4` nor this use of `contact-merge`. When
-the device that was not restored runs 1.0, both sides keep the new chat beside the old one. A
-restored device on 1.0 that scans still opens its dead chat, until it is updated.
+One exception follows. A code scanned after a restore and before the peer has answered makes a new
+chat even when the old one is about to work again, and both then stay. A restored device on 1.0
+still opens its old chat when it scans, until it is updated.
 
 ### 6.5 Lifetimes
 
@@ -1748,10 +1737,8 @@ match `kind`), `contacts` (a direct chat only, at most one row), `group_members`
 every `group_id` equal to `conv`) and `conversation_avatars` (every `conversation_id` equal to
 `conv`); each table appears at most once. The writer blanks what is a secret or per device in the
 `conversations` row: the pairing secret, the scan nonce and intake, the draft and the unread
-counters. A receiver that already has a conversation with that id skips the row, unless the row
-gives a direct chat two other DIDs: the main device brought the chat back with a new invite (6.4)
-and sent the item again, and the receiver moves the chat to those DIDs in the same way. It files
-the others whole or not at all, and drops a row whose records are not exactly these.
+counters. A receiver that already has a conversation with that id skips the row; it files the
+others whole or not at all, and drops a row whose records are not exactly these.
 
 **Who may send what.** Only the main device sends `lists`, `snapshot`, `tokens`, `ring`, `answer`,
 `recv`, `unlink` and `account-delete`. Only a linked device sends `device-keys` and `ask`, and only
@@ -1763,7 +1750,9 @@ device's own DID for that root; each bundle's `owner` is its owner DID.
 **Linking, in order.** (1) The new device mints its link DID and shows the link code (7.6). (2)
 The main device sends `link`, then the snapshot: the backup archive of 12.1 under a link scope,
 with every table except messages and attachments, **no secret at all**, plus the device lists,
-the device table and the own-device table. (3) The new device mints one DID and one ratchet
+the device table and the own-device table. The pair secret of a chat (6.4) is blank in it: only the
+main device shows and scans codes. A main device before 1.0.2 sent it along; a linked device clears
+the pair secrets it holds when it starts. (3) The new device mints one DID and one ratchet
 account per conversation and group, most recent first and at most 400 a day (the mediator allows
 500 new bindings a day), advertises them and answers with `device-keys`. (4) The main device signs
 version v + 1 per root, sends `lists` with the peers' spares, ring tokens and a share of its
@@ -2476,7 +2465,7 @@ Version identifiers that appear on the wire or in key derivation:
 | `navia-ratchet/1.0/msg` body `v` | 1 |
 | Handshake label | `NYX-PQXDH-v2 …` |
 | Post-quantum ratchet labels | `NYX-SPQR-v3 …` |
-| Recognition tags | `nyx-known/3`, `nyx-known/4` |
+| Recognition tags | `nyx-known/3` |
 | Word codes | `nyx-code/1` |
 | Call feature, ring token labels | `call/2`, `navia/call-token/1`, `navia/call-verifier/1` |
 | Device list | magic `NYXD`, format 1, signature label `nyx-devices/v1` |
