@@ -105,9 +105,9 @@ if command -v rustup >/dev/null 2>&1; then
     done
 fi
 
-# RUSTFLAGS would replace the link arguments rust-tor/build.rs sets (the install name).
-unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-# No builder path in the binaries. build.rs passes the install name apart from RUSTFLAGS.
+# Not the caller's flags, only these, which keep the builder's paths out of the binaries. The install name
+# is a link argument from rust-tor/build.rs, which RUSTFLAGS does not replace.
+unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS="--remap-path-prefix=$NAVIA_ROOT=/navia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
 echo -e "${GREEN}Building $FFI_MODULE.xcframework (iOS $MIN_IOS+)...${NC}"

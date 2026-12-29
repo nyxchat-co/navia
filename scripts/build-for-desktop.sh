@@ -236,6 +236,7 @@ strip_libs() {
         done
         # Both invalidate the linker's ad-hoc signature, which arm64 macOS requires.
         codesign --force --sign - "$@"
+        codesign --verify "$@"
     fi
 }
 
