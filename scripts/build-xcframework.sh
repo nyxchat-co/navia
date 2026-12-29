@@ -14,7 +14,7 @@
 #
 # The bindings, the header and the module map are also written to
 # ios/Navia/Generated, which the root Package.swift compiles as the Navia
-# target and CI compares with the committed copy. They come from the device
+# target and scripts/check-swift-bindings.sh compares with the committed copy. They come from the device
 # library of this build, so their UniFFI API checksums match the binary;
 # bindings from any other build fail at the first call with "UniFFI API
 # checksum mismatch".
@@ -97,12 +97,20 @@ if command -v rustup >/dev/null 2>&1; then
     done
 fi
 
+# No builder path in the binaries.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$NAVIA_ROOT=/navia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+export TARGET_CFLAGS="${TARGET_CFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+
 echo -e "${GREEN}Building navia_coreFFI.xcframework (iOS $IPHONEOS_DEPLOYMENT_TARGET+)...${NC}"
 
 cd "$RUST_DIR"
+# sqlx-sqlite in one codegen unit: with more, rustc names the symbols shared between them
+# <name>.llvm.<hash>, and the `ld -r` of Xcode 27 (hide-bundled-sqlite.sh) drops the hash, so the
+# names collide and no app can link the archive.
 for target in "$DEVICE_TARGET" "$SIMULATOR_TARGET"; do
     echo -e "${YELLOW}Building libnavia_core.a for $target...${NC}"
-    cargo build --locked --release -p navia-core --lib --target "$target"
+    cargo build --locked --release -p navia-core --lib --target "$target" \
+        --config 'profile.release.package.sqlx-sqlite.codegen-units=1'
     if [ ! -f "$TARGET_DIR/$target/release/libnavia_core.a" ]; then
         echo "ERROR: $TARGET_DIR/$target/release/libnavia_core.a was not built" >&2
         exit 1
@@ -127,7 +135,7 @@ echo -e "${YELLOW}Generating Swift bindings from $DEVICE_LIB...${NC}"
 cd "$RUST_DIR/navia-core"
 # --no-format: uniffi-bindgen otherwise runs swiftformat when the machine has it,
 # so the output would depend on the machine. The committed ios/Navia/Generated is
-# unformatted, and CI fails when the build's output differs from it.
+# unformatted, and check-swift-bindings.sh fails when the build's output differs from it.
 cargo run --locked --features cli --bin uniffi-bindgen -- generate \
     --library "$DEVICE_LIB" \
     --language swift \

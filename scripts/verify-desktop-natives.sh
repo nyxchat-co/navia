@@ -84,7 +84,7 @@ for file in $LIBS ${EXE:-}; do
 done
 
 # nm reads a Mach-O library on macOS only. The release job runs on Linux and takes the macOS zips as
-# the Desktop Natives job on a macOS runner checked them.
+# scripts/build-mac-assets.sh checked them.
 if [ "${PLATFORM%%-*}" != "macos" ] || [ "$(uname -s)" = "Darwin" ]; then
     for file in $LIBS; do
         "$(dirname "${BASH_SOURCE[0]}")/verify-no-sqlite-symbols.sh" "$WORK/$file" || fail "$file exports SQLite symbols"

@@ -36,7 +36,7 @@ let package = Package(
             dependencies: ["navia_coreFFI"],
             path: "ios/Navia/Generated",
             // The XCFramework carries the header and the module map; these are
-            // the committed copies CI compares with each build.
+            // the committed copies scripts/check-swift-bindings.sh compares.
             exclude: ["navia_coreFFI.h", "module.modulemap"],
             // The native-static-libs rustc reports for libnavia_core.a, less
             // libSystem, libc and libm, which every link gets. The archive
@@ -59,7 +59,7 @@ let package = Package(
             dependencies: ["navia_torFFI"],
             path: "ios/NaviaTor/Generated",
             // The XCFramework carries the header and the module map; these are
-            // the committed copies CI compares with each build.
+            // the committed copies scripts/check-swift-bindings.sh compares.
             exclude: ["navia_torFFI.h", "module.modulemap"]
         ),
     ],

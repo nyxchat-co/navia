@@ -1,14 +1,15 @@
 name: PR Validation
 
-# A pull request builds and tests what runs on Linux. The macOS, iOS and Windows legs run only in a run started by hand
-# with all_platforms, which builds everything whatever changed; the release takes its artifacts from such a run.
+# A pull request builds and tests what runs on Linux. The Windows legs run only in a run started by hand with
+# all_platforms, which builds everything whatever changed; the release takes its artifacts from such a run. macOS and iOS
+# are not built here: scripts/build-mac-assets.sh builds and tests them on a maintainer's Mac.
 on:
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       all_platforms:
-        description: Also build and test macOS, iOS and Windows (needs a Mac runner; Windows costs 2 minutes each)
+        description: Also build and test Windows (2 minutes each)
         type: boolean
         default: false
 
@@ -34,12 +35,12 @@ jobs:
       pull-requests: read
     outputs:
       rust: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.rust == 'true' }}
-      ios: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.ios == 'true' }}
       android: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.android == 'true' }}
       tor: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.tor == 'true' }}
       call: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.call == 'true' }}
       pt: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.pt == 'true' }}
       desktop: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.desktop == 'true' }}
+      swift: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.swift == 'true' }}
       workflows: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.workflows == 'true' }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       test_platforms: ${{ steps.platforms.outputs.test_platforms }}
@@ -55,13 +56,6 @@ jobs:
               - 'rust/**'
               - 'scripts/build-for-*.sh'
               - 'scripts/verify-*.sh'
-            ios:
-              - 'ios/**'
-              - 'Package.swift'
-              - 'scripts/build-xcframework.sh'
-              - 'scripts/build-tor-xcframework.sh'
-              - 'scripts/hide-bundled-sqlite.sh'
-              - 'scripts/test-hide-bundled-sqlite.sh'
             android:
               - 'android/**'
             tor:
@@ -83,8 +77,14 @@ jobs:
             desktop:
               - 'desktop/**'
               - 'scripts/build-for-desktop.sh'
+              - 'scripts/test-desktop-natives.sh'
               - 'android/jvm-tests/**'
               - 'go-pt/**'
+            swift:
+              - 'rust/**'
+              - 'rust-tor/**'
+              - 'ios/*/Generated/**'
+              - 'scripts/check-swift-bindings.sh'
             workflows:
               - '.github/workflows/pr-validation.yml'
               - '.github/actions/**'
@@ -98,15 +98,11 @@ jobs:
           platforms='[
             {"platform":"linux-x64","hosted":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","jar":true},
             {"platform":"linux-arm64","hosted":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","jar":false},
-            {"platform":"macos-arm64","hosted":"macos-15","target":"aarch64-apple-darwin","jar":false},
-            {"platform":"macos-x64","hosted":"macos-15","target":"x86_64-apple-darwin","jar":false},
             {"platform":"windows-x64","hosted":"windows-2025","target":"x86_64-pc-windows-msvc","jar":false}]'
           test_platforms='[
-            {"platform":"linux-x64","hosted":"ubuntu-24.04","exe":""},
-            {"platform":"linux-arm64","hosted":"ubuntu-24.04-arm","exe":""},
-            {"platform":"macos-arm64","hosted":"macos-15","exe":""},
-            {"platform":"macos-x64","hosted":"macos-15-intel","exe":"","java_arch":"x64"},
-            {"platform":"windows-x64","hosted":"windows-2025","exe":".exe"}]'
+            {"platform":"linux-x64","hosted":"ubuntu-24.04"},
+            {"platform":"linux-arm64","hosted":"ubuntu-24.04-arm"},
+            {"platform":"windows-x64","hosted":"windows-2025"}]'
           pick() { jq -c --argjson all "${ALL:-false}" '[.[] | select($all or (.platform | startswith("linux")))]'; }
           echo "platforms=$(pick <<< "$platforms")" >> "$GITHUB_OUTPUT"
           echo "test_platforms=$(pick <<< "$test_platforms")" >> "$GITHUB_OUTPUT"
@@ -232,7 +228,7 @@ jobs:
           cargo test --locked
 
   # navia-call for the desktop: libnavia_call, the 1:1 and group call library, as navia-call-<os>-<arch>-<version>.zip
-  # for the five desktop targets, and navia-call-<version>.jar (uniffi.navia_call) from the linux-x64 leg. Apart from the
+  # for Linux and Windows, and navia-call-<version>.jar (uniffi.navia_call) from the linux-x64 leg. Apart from the
   # natives because it carries libwebrtc. libwebrtc is built with clang 21, which Ubuntu 22.04 does not ship, so the
   # Linux legs take it from apt.llvm.org and still link against glibc 2.35.
   call-natives:
@@ -359,7 +355,7 @@ jobs:
 
   # go-pt (the Snowflake and webtunnel pluggable transport clients behind a loopback SOCKS5 port,
   # built into the apps with gomobile): host tests only, no network. The gomobile builds are the
-  # jobs pt-android-build and, inside ios-package, the NaviaPT steps. The go command runs
+  # job pt-android-build and scripts/build-pt-ios.sh. The go command runs
   # read-only (no -mod=mod), so an incomplete go.sum fails here instead of being filled in silently.
   pt-tests:
     name: PT Tests
@@ -539,10 +535,28 @@ jobs:
           cd android
           ./gradlew -p jvm-tests test --no-daemon
 
+  # The committed Swift bindings against those of this source. The Linux libraries give the same files
+  # as the iOS ones, so this needs no Mac.
+  swift-bindings:
+    name: Swift Bindings
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.swift == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      - name: Compare the committed Swift bindings
+        run: scripts/check-swift-bindings.sh --from-host
+
   # The desktop natives: libnavia_core and libnavia_tor, the pluggable-transport child process
-  # nyx-pt and the checksums, as navia-natives-<os>-<arch>-<version>.zip, for the five targets of
-  # the desktop app. Linux is built on 22.04 for its glibc (2.35), macOS x64 is cross-compiled. The linux-x64 leg also builds navia-desktop-<version>.jar, the UniFFI Kotlin
-  # classes of both libraries; the bindings are the same on every OS. desktop-tests runs
+  # nyx-pt and the checksums, as navia-natives-<os>-<arch>-<version>.zip, for Linux and Windows
+  # (macOS: scripts/build-mac-assets.sh). Linux is built on 22.04 for its glibc (2.35). The
+  # linux-x64 leg also builds navia-desktop-<version>.jar, the UniFFI Kotlin classes of both libraries; the bindings are the same on every OS. desktop-tests runs
   # android/jvm-tests against these artefacts, and the release takes them as they are.
   desktop-natives:
     name: Desktop Natives (${{ matrix.platform }})
@@ -618,11 +632,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # android/jvm-tests against the artefacts the release ships, not against a build of the sources:
-  # RatchetVectorTest (ratchet-v3.json through the jar's navia_core bindings), the navia_tor
-  # bindings, the interop driver, nyx-pt, and the tor-socks OkHttp test (it needs a running
-  # navia-tor listener from the environment, so it skips here; it is compiled and started on each
-  # OS). One leg per OS the desktop app runs on, macOS on both CPUs; the natives are those of the runner.
+  # scripts/test-desktop-natives.sh against the artefacts the release ships, one leg per OS here
+  # (scripts/build-mac-assets.sh runs it for macOS); the natives are those of the runner.
   desktop-tests:
     name: Desktop Tests (${{ matrix.platform }})
     runs-on: ${{ matrix.hosted }}
@@ -652,13 +663,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # The x64 natives need an x64 JVM, also on an Apple silicon runner (under Rosetta)
       - name: Setup JDK
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: '17'
           distribution: 'temurin'
-          architecture: ${{ matrix.java_arch }}
 
       - name: Download the jar
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -672,48 +681,8 @@ jobs:
           name: navia-natives-${{ matrix.platform }}
           path: desktop-artifacts/zip
 
-      # The zip as the release ships it: its own checksum, then the checksums inside it.
-      - name: Unpack and verify the natives
-        run: |
-          cd desktop-artifacts/zip
-          if command -v sha256sum >/dev/null; then sum="sha256sum -c"; else sum="shasum -a 256 -c"; fi
-          $sum navia-natives-${{ matrix.platform }}-*.zip.sha256
-          mkdir ../natives
-          py=$(command -v python3 || command -v python)
-          "$py" -m zipfile -e navia-natives-${{ matrix.platform }}-*.zip ../natives
-          cd ../natives
-          $sum SHA256SUMS
-          ls -la
-          for f in libnavia_core.* libnavia_tor.* navia_core.* navia_tor.* nyx-pt*; do
-            [ -f "$f" ] && chmod +x "$f"
-          done
-          test -f "nyx-pt${{ matrix.exe }}"
-
-      - name: nyx-pt prints its ports and ends with its stdin
-        working-directory: desktop-artifacts/natives
-        run: |
-          out=$(printf '' | "./nyx-pt${{ matrix.exe }}")
-          echo "$out"
-          echo "$out" | tr -d '\r' | grep -Eq '^\{"v":1,"snowflake":[0-9]+,"webtunnel":[0-9]+\}$'
-
-      - name: Run the ratchet vectors, the navia_tor bindings and the interop driver against the jar
-        working-directory: android
-        run: |
-          # absolute, in the form the JVM takes on every OS (D:/a/... on Windows)
-          abs() {
-            local dir
-            dir=$(cd "$1" && pwd)
-            if command -v cygpath >/dev/null; then dir=$(cygpath -m "$dir"); fi
-            printf '%s' "$dir"
-          }
-          jar=$(ls ../desktop-artifacts/jar/navia-desktop-*.jar | head -1)
-          ./gradlew -p jvm-tests test interopSmoke --no-daemon \
-            "-Pnavia.desktopJar=$(abs "$(dirname "$jar")")/$(basename "$jar")" \
-            "-Pnavia.natives=$(abs ../desktop-artifacts/natives)"
-
-      - name: tor-socks
-        working-directory: android
-        run: ./gradlew -p jvm-tests/tor-socks test --no-daemon
+      - name: Test the natives against the jar
+        run: scripts/test-desktop-natives.sh ${{ matrix.platform }} desktop-artifacts/zip desktop-artifacts/jar
 
   # navia-wasm is the browser build the operator web pins by digest, so two clean builds with
   # build.sh (pinned compiler, wasm-pack, wasm-bindgen) must give the same .wasm bytes. The release
@@ -760,187 +729,7 @@ jobs:
           echo "second: $second"
           [ "$first" = "$second" ] || { echo "::error::build.sh is not reproducible: the two .wasm differ"; exit 1; }
 
-  # iOS: each slice on its own, so a slice that stops compiling is named
-  # in the check that fails. The same slices go into the XCFramework below.
-  ios-build:
-    name: iOS Build (${{ matrix.target }})
-    runs-on: macos-15
-    timeout-minutes: 60
-    needs: [changes, quick-checks]
-    if: inputs.all_platforms && !cancelled() && !failure()
-    strategy:
-      matrix:
-        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
-    env:
-      IPHONEOS_DEPLOYMENT_TARGET: '17.0'
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Setup Rust Environment
-        uses: ./.github/actions/setup-rust-env
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Build the static library (${{ matrix.target }})
-        run: |
-          cd rust/navia-core
-          cargo build --release --locked --target ${{ matrix.target }}
-          test -f ../target/${{ matrix.target }}/release/libnavia_core.a
-
-      # navia-tor ships as a dynamic library, so this slice is a .dylib, from its own workspace.
-      - name: Build the dynamic library of navia-tor (${{ matrix.target }})
-        run: |
-          cd rust-tor
-          cargo build --release --locked --lib --target ${{ matrix.target }}
-          test -f target/${{ matrix.target }}/release/libnavia_tor.dylib
-
-  # iOS: the static navia_coreFFI.xcframework and the dynamic navia_torFFI.xcframework
-  # (navia-tor), each with the Swift bindings from the same build, checked against the
-  # committed bindings and linked through SwiftPM into a smoke test that runs on a simulator
-  # and is linked for a device. The root Package.swift needs both XCFrameworks to load. NaviaPT
-  # (go-pt) is built and zipped here too, but is not a Package.swift target: the app adds it. The
-  # release takes the navia-ios-spm artifact this job uploads.
-  ios-package:
-    name: iOS Package & Test
-    runs-on: macos-15
-    timeout-minutes: 90
-    needs: [changes, quick-checks]
-    if: inputs.all_platforms && !cancelled() && !failure()
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Setup Rust Environment
-        uses: ./.github/actions/setup-rust-env
-        with:
-          targets: aarch64-apple-ios aarch64-apple-ios-sim
-
-      - name: Setup Go
-        uses: ./.github/actions/setup-go-pt
-      
-      # A small archive built like libnavia_core.a, with the SQLite hidden and the app linking
-      # its own.
-      - name: Test hiding the bundled SQLite
-        run: scripts/test-hide-bundled-sqlite.sh
-
-      # The script hides the bundled SQLite in each slice and fails unless no sqlite3_* symbol
-      # is left; the check below reads the slices of the XCFramework itself.
-      - name: Build navia_coreFFI.xcframework
-        run: scripts/build-xcframework.sh
-
-      - name: Verify no SQLite symbols are exported
-        run: scripts/verify-no-sqlite-symbols.sh ios/build/navia_coreFFI.xcframework/ios-arm64/libnavia_core.a ios/build/navia_coreFFI.xcframework/ios-arm64-simulator/libnavia_core.a
-
-      # Small frameworks, each broken in one check of verify-tor-ios-framework.sh.
-      - name: Test the framework checks
-        run: scripts/test-verify-tor-ios-framework.sh
-
-      # The script also checks the framework of each slice: platform, iOS 17 minimum, install
-      # name, system libraries only, only UniFFI symbols exported, size budget, layout.
-      - name: Build navia_torFFI.xcframework
-        run: scripts/build-tor-xcframework.sh
-
-      # go-pt (gomobile): the static NaviaPT.xcframework. The script checks each slice (arm64
-      # only, the start functions in the header, no builder paths, size budget). Zipped here the
-      # way build-tor-xcframework.sh zips navia_torFFI; the checksum is the SwiftPM one.
-      - name: Build NaviaPT.xcframework
-        run: |
-          scripts/build-pt-ios.sh
-          cd go-pt/build/ios
-          rm -f NaviaPT.xcframework.zip NaviaPT.xcframework.zip.checksum
-          ditto -c -k --sequesterRsrc --keepParent NaviaPT.xcframework NaviaPT.xcframework.zip
-          swift package compute-checksum NaviaPT.xcframework.zip > NaviaPT.xcframework.zip.checksum
-          cat NaviaPT.xcframework.zip.checksum
-
-      # The scripts regenerated ios/Navia/Generated and ios/NaviaTor/Generated from this
-      # commit's Rust source, from the same builds as the XCFrameworks. The
-      # committed copies have to match: stale bindings fail at the first FFI
-      # call with "UniFFI API checksum mismatch", and a doc-only edit on an
-      # export is enough to move its checksum.
-      - name: Check the committed Swift bindings are current
-        run: |
-          if [ -n "$(git status --porcelain --untracked-files=all -- ios/Navia/Generated ios/NaviaTor/Generated)" ]; then
-            echo "::error title=Stale Swift bindings::ios/Navia/Generated or ios/NaviaTor/Generated differs from the bindings this build generated from the Rust source. Regenerate them (scripts/build-xcframework.sh, scripts/build-tor-xcframework.sh) and commit them with the Rust change. The changes follow."
-            git status --short --untracked-files=all -- ios/Navia/Generated ios/NaviaTor/Generated
-            git --no-pager diff --stat -- ios/Navia/Generated ios/NaviaTor/Generated
-            git --no-pager diff -- ios/Navia/Generated ios/NaviaTor/Generated | head -n 200 || true
-            exit 1
-          fi
-          echo "ios/Navia/Generated and ios/NaviaTor/Generated match the bindings generated from the Rust source"
-
-      - name: Run the SwiftPM smoke test on a simulator
-        run: |
-          cd ios/SPMSmoke
-          # Pick a simulator this runner has: the first iPhone on the newest iOS
-          # runtime the active Xcode can run. The macOS image's simulator set
-          # changes, so a hard-coded name/OS pair fails whenever the image does not
-          # ship it. The image also installs newer Xcodes whose iOS runtimes the
-          # shared simulator service lists as available, while xcodebuild here is
-          # the image's default Xcode, which rejects a runtime newer than its SDK's
-          # major version; so cap the runtime at that major version. The floor is
-          # the iOS 17 platform of Package.swift.
-          MIN_IOS_MAJOR=17
-          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) || {
-            echo "::error title=No iOS Simulator SDK::The active Xcode ($(xcode-select -p)) has no iphonesimulator SDK, so the SPMSmoke test cannot run."
-            exit 1
-          }
-          SDK_MAJOR=${SDK_VERSION%%.*}
-          case "$SDK_MAJOR" in
-            ''|*[!0-9]*)
-              echo "::error title=Unreadable iOS Simulator SDK version::xcrun reported iphonesimulator SDK version '$SDK_VERSION'."
-              exit 1
-              ;;
-          esac
-          SIMULATOR=$(xcrun simctl list devices available -j | jq -r --argjson sdk "$SDK_MAJOR" --argjson min "$MIN_IOS_MAJOR" '
-            [ .devices
-              | to_entries[]
-              | select(.key | test("SimRuntime\\.iOS-[0-9]"))
-              | { version: (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)),
-                  iphones: [ .value[] | select(.name | startswith("iPhone")) ] }
-              | select(.version[0] >= $min and .version[0] <= $sdk)
-              | select(.iphones | length > 0) ]
-            | sort_by(.version)
-            | last
-            | if . == null then empty
-              else "\(.iphones[0].udid)\t\(.iphones[0].name), iOS \(.version | map(tostring) | join("."))"
-              end')
-          if [ -z "$SIMULATOR" ]; then
-            echo "::error title=No iPhone simulator::This runner has no available iPhone simulator on an iOS runtime from ${MIN_IOS_MAJOR}.0 to ${SDK_MAJOR}.x (active Xcode $(xcode-select -p), iphonesimulator SDK ${SDK_VERSION}), so the SPMSmoke test cannot run. Available devices follow."
-            xcrun simctl list devices available
-            exit 1
-          fi
-          IFS=$'\t' read -r SIMULATOR_ID SIMULATOR_NAME <<< "$SIMULATOR"
-          echo "Running SPMSmoke on $SIMULATOR_NAME ($SIMULATOR_ID)"
-          xcodebuild test -scheme SPMSmoke -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
-
-      # The simulator test links only the ios-arm64-simulator slice. This links
-      # the same test bundle against the ios-arm64 device slice, without a
-      # device or signing, so a device slice built for the wrong platform or
-      # missing a symbol the bindings reference fails here and not at the first
-      # device build of an app.
-      - name: Link the SwiftPM smoke test for an iOS device
-        run: |
-          cd ios/SPMSmoke
-          xcodebuild build-for-testing -scheme SPMSmoke -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
-
-      - name: Upload navia-ios-spm
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: navia-ios-spm
-          path: |
-            ios/build/navia_coreFFI.xcframework.zip
-            ios/build/navia_coreFFI.xcframework.zip.checksum
-            ios/build/navia_core.swift
-            ios/build/navia_torFFI.xcframework.zip
-            ios/build/navia_torFFI.xcframework.zip.checksum
-            ios/build/navia_tor.swift
-            go-pt/build/ios/NaviaPT.xcframework.zip
-            go-pt/build/ios/NaviaPT.xcframework.zip.checksum
-          if-no-files-found: error
-          retention-days: 7
-
-  # Android build - run in parallel with iOS build using matrix strategy. android-build,
+  # Android build. android-build,
   # tor-android-build, pt-android-build and android-package share one trigger set: android-package
   # downloads what each of them uploads, so none of them may be skipped while it runs.
   android-build:
