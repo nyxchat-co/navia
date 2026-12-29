@@ -93,6 +93,12 @@ if [ -n "$(nm -g "$WORK/$ISLAND" | awk '{ print $NF }' | grep -Fxf "$WORK/hide.t
     exit 1
 fi
 
+DOUBLED="$(nm -m "$WORK/$ISLAND" | grep -v '(undefined)' | grep ' external ' | awk '{ print $NF }' | sort | uniq -d)"
+if [ -n "$DOUBLED" ]; then
+    echo "ERROR: $ISLAND defines $(wc -l <<< "$DOUBLED" | tr -d ' ') names more than once, which no app can link (see scripts/build-xcframework.sh)" >&2
+    exit 1
+fi
+
 # Rebuild the archive: the other members in their order, then the island.
 grep -vxFf "$WORK/island.txt" "$WORK/members.txt" > "$WORK/rest.txt"
 cp "$WORK/$ISLAND" "$WORK/members/$ISLAND"

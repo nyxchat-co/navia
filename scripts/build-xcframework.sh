@@ -103,9 +103,13 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$NAVIA_ROOT=/navia --remap-
 echo -e "${GREEN}Building navia_coreFFI.xcframework (iOS $IPHONEOS_DEPLOYMENT_TARGET+)...${NC}"
 
 cd "$RUST_DIR"
+# sqlx-sqlite in one codegen unit: with more, rustc names the symbols shared between them
+# <name>.llvm.<hash>, and the `ld -r` of Xcode 27 (hide-bundled-sqlite.sh) drops the hash, so the
+# names collide and no app can link the archive.
 for target in "$DEVICE_TARGET" "$SIMULATOR_TARGET"; do
     echo -e "${YELLOW}Building libnavia_core.a for $target...${NC}"
-    cargo build --locked --release -p navia-core --lib --target "$target"
+    cargo build --locked --release -p navia-core --lib --target "$target" \
+        --config 'profile.release.package.sqlx-sqlite.codegen-units=1'
     if [ ! -f "$TARGET_DIR/$target/release/libnavia_core.a" ]; then
         echo "ERROR: $TARGET_DIR/$target/release/libnavia_core.a was not built" >&2
         exit 1
