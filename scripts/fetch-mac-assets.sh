@@ -6,6 +6,7 @@
 # Usage: scripts/fetch-mac-assets.sh <owner/repo> <commit> <version> <dir>
 #
 # Needs gh with a token that may write to the repository: GitHub shows drafts to no one else.
+# Files whose macos-x64 natives were never run are refused unless ALLOW_UNTESTED_MAC_X64 is <commit>.
 
 set -euo pipefail
 
@@ -14,7 +15,7 @@ REPO="$1" COMMIT="$2" VERSION="$3" DIR="$4"
 TAG="mac-assets-$COMMIT"
 
 fail() {
-    echo "::error title=No Mac assets for this release::$1 Build and upload them (scripts/build-mac-assets.sh, scripts/publish-mac-assets.sh) for commit $COMMIT, then run Release and Publish by hand. No tag was pushed and nothing was published."
+    echo "::error title=No Mac assets for this release::$1 Build and upload them (scripts/build-mac-assets.sh, scripts/publish-mac-assets.sh) for commit $COMMIT, then re-run this run (gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed). No tag was pushed and nothing was published."
     exit 1
 }
 
@@ -27,3 +28,8 @@ jq -e '.draft and .author.type == "User" and all(.assets[]; .uploader.type == "U
 gh release download "$TAG" --repo "$REPO" --dir "$DIR" || fail "Could not download $TAG."
 "$(dirname "${BASH_SOURCE[0]}")/verify-mac-assets.sh" "$DIR" "$COMMIT" "$VERSION" \
     || fail "The files of $TAG failed the check above."
+if ! grep -qx macos-x64 "$DIR/TESTED"; then
+    [ "${ALLOW_UNTESTED_MAC_X64:-}" = "$COMMIT" ] \
+        || fail "The macos-x64 natives of $TAG were never run; to release them so, set the variable ALLOW_UNTESTED_MAC_X64 of the release environment to $COMMIT."
+    echo "::warning::the macos-x64 natives of this release were never run (ALLOW_UNTESTED_MAC_X64)"
+fi

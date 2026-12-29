@@ -17,7 +17,7 @@ fail() {
 }
 
 files() {
-    printf '%s\n' COMMIT navia_core.swift navia_tor.swift
+    printf '%s\n' COMMIT TESTED navia_core.swift navia_tor.swift
     local name
     for name in navia_coreFFI navia_torFFI NaviaPT; do
         printf '%s\n' "$name.xcframework.zip" "$name.xcframework.zip.checksum"
@@ -29,7 +29,7 @@ files() {
 }
 
 cd "$DIR" || fail "no such folder"
-DIFF=$(diff <({ files; echo SHA256SUMS; } | sort) <(ls -A | sort)) \
+DIFF=$(diff <({ files; echo SHA256SUMS; } | sort) <(find . -mindepth 1 -maxdepth 1 ! -name .build-mac-assets | sed 's|^\./||' | sort)) \
     || fail "not the expected files (< missing, > unexpected):"$'\n'"$DIFF"
 [ "$(cat COMMIT)" = "$COMMIT" ] || fail "built from commit $(cat COMMIT), not $COMMIT"
 [ "$(awk '{print $2}' SHA256SUMS | sort)" = "$(files | sort)" ] || fail "SHA256SUMS does not list exactly the files"
