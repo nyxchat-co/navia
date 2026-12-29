@@ -323,9 +323,8 @@ The project uses GitHub Actions with three workflows:
      and navia-wasm, the Go tests of go-pt (`pt-tests`), and a reproducible-build check of the `.wasm`
    - Android: `libnavia_core.so` and `libnavia_tor.so` per ABI with the 16 KB alignment,
      stripping and size checks, `navia-pt.aar`, and the assembled AAR with the same checks
-   - iOS: builds `navia_coreFFI.xcframework` and `navia_torFFI.xcframework`, checks the
-     committed Swift bindings match them, runs the `ios/SPMSmoke` test on a simulator, links it
-     for a device and uploads the `navia-ios-spm` artifact
+   - Desktop and call libraries for Linux; a run started by hand with `all_platforms` adds Windows.
+     macOS and iOS are built on a maintainer's Mac, see [macOS and iOS files](#macos-and-ios-files)
    - Security audit
 
 2. **PR Checks** (`pr-checks.yml`): changed dependencies and their licences, `unsafe` code, TODO comments
@@ -333,7 +332,7 @@ The project uses GitHub Actions with three workflows:
 3. **Release and Publish** (`release-and-publish.yml`): automated releases
    - Triggers on a push to `main` that changes `rust/navia-core/Cargo.toml`
    - Tags `v<version>` itself, and skips the release when that tag already exists
-   - Takes the binaries and the Kotlin bindings (`uniffi.navia_core`, `uniffi.navia_tor`) from the release PR's own PR Validation run
+   - Takes the binaries and the Kotlin bindings (`uniffi.navia_core`, `uniffi.navia_tor`) from the release PR's own PR Validation run, and the macOS and iOS files from the draft release of the commit
    - Assembles the AAR from them without rebuilding anything and stages it, with `com.nyx:navia-pt`, as `navia-<version>.aar` and `navia-pt-<version>.aar`
    - Creates the GitHub release and attaches `navia_coreFFI.xcframework-<version>.zip`,
      its `.checksum` and the Swift bindings `navia_core-<version>.swift`, and the same three
@@ -358,17 +357,39 @@ Then merge the commit to `main` through a pull request. The push that changes
 `rust/navia-core/Cargo.toml` starts the release; do not tag by hand, since the
 workflow skips a version whose tag already exists.
 
-The release does not build the libraries itself. It publishes the Android
-libraries and the iOS XCFramework that the release PR's own PR Validation run built
-(the successful run for the PR's head commit), never those of another PR. So:
+The release does not build the libraries itself. It publishes the Android, Linux and
+Windows binaries of a PR Validation run started with `all_platforms` for the release
+PR's head commit (or for the commit on `main`), never those of another PR. So:
 
-- Merge only after PR Validation passed on the PR's final commit, and within 7
-  days of that run, when its artifacts expire.
-- PR Validation builds the PR merged into `main` as `main` stood when it ran. If
-  `main` has moved since, update the PR branch so validation runs again.
-- When no such run holds the artifacts, the release fails before it tags or
-  publishes anything. Re-run all jobs of the PR's PR Validation run from the
-  Actions tab, then re-run the failed release workflow.
+- Run PR Validation by hand with `all_platforms` on the PR's final commit, and release
+  within 7 days of that run, when its artifacts expire.
+- A run of the PR's head counts only when its tree is the tree on `main`: if `main`
+  has moved since, update the PR branch and run validation again.
+
+The macOS and iOS files come from the draft release `mac-assets-<commit>` of the very
+commit on `main` being released, which exists only after the merge. So the run that the
+merge starts fails, before it tags or publishes anything. Build and upload the files,
+then run Release and Publish by hand while that commit is still the head of `main`.
+
+### macOS and iOS files
+
+No runner of this repository is a Mac: GitHub's hosted macOS runners are not available
+to it, and a self-hosted runner must not run a stranger's pull request. A maintainer
+builds them on an Apple silicon Mac, from a clean checkout of the commit on `main`:
+
+```bash
+scripts/build-mac-assets.sh            # builds and tests, into desktop/dist/mac-assets
+scripts/publish-mac-assets.sh desktop/dist/mac-assets
+```
+
+The second command needs `gh` with write access and may run on another machine with a
+copy of the folder. The draft creates no tag, only people with write access see it, and
+the release deletes it when it is complete. `--help` of the build script lists what the
+Mac needs.
+
+A Swift change can be checked before the merge with `scripts/build-xcframework.sh`,
+`scripts/build-tor-xcframework.sh`, `scripts/check-swift-bindings.sh` and
+`scripts/test-spm-smoke.sh`.
 
 ### navia-wasm release
 
