@@ -40,6 +40,7 @@ jobs:
       call: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.call == 'true' }}
       pt: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.pt == 'true' }}
       desktop: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.desktop == 'true' }}
+      swift: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.swift == 'true' }}
       workflows: ${{ github.event_name == 'workflow_dispatch' || steps.changes.outputs.workflows == 'true' }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       test_platforms: ${{ steps.platforms.outputs.test_platforms }}
@@ -79,6 +80,11 @@ jobs:
               - 'scripts/test-desktop-natives.sh'
               - 'android/jvm-tests/**'
               - 'go-pt/**'
+            swift:
+              - 'rust/**'
+              - 'rust-tor/**'
+              - 'ios/*/Generated/**'
+              - 'scripts/check-swift-bindings.sh'
             workflows:
               - '.github/workflows/pr-validation.yml'
               - '.github/actions/**'
@@ -528,6 +534,24 @@ jobs:
         run: |
           cd android
           ./gradlew -p jvm-tests test --no-daemon
+
+  # The committed Swift bindings against those of this source. The Linux libraries give the same files
+  # as the iOS ones, so this needs no Mac.
+  swift-bindings:
+    name: Swift Bindings
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    needs: [changes, quick-checks]
+    if: (needs.changes.outputs.swift == 'true' || needs.changes.outputs.workflows == 'true') && !cancelled() && !failure()
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Setup Rust Environment
+        uses: ./.github/actions/setup-rust-env
+
+      - name: Compare the committed Swift bindings
+        run: scripts/check-swift-bindings.sh --from-host
 
   # The desktop natives: libnavia_core and libnavia_tor, the pluggable-transport child process
   # nyx-pt and the checksums, as navia-natives-<os>-<arch>-<version>.zip, for Linux and Windows
