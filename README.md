@@ -107,7 +107,7 @@ scripts/build-xcframework.sh   # builds ios/build/navia_coreFFI.xcframework
 .package(name: "Navia", path: "../navia")
 ```
 
-CI runs and releases provide the XCFramework zip and its Swift bindings too.
+Releases provide the XCFramework zip and its Swift bindings too.
 See [Installation in the iOS Integration Guide](docs/IOS_INTEGRATION.md#installation);
 the CocoaPods pod and the `Navia.xcframework` of releases up to 1.5.0 are
 retired.
@@ -368,8 +368,17 @@ PR's head commit (or for the commit on `main`), never those of another PR. So:
 
 The macOS and iOS files come from the draft release `mac-assets-<commit>` of the very
 commit on `main` being released, which exists only after the merge. So the run that the
-merge starts fails, before it tags or publishes anything. Build and upload the files,
-then run Release and Publish by hand while that commit is still the head of `main`.
+merge starts fails, before it tags or publishes anything. Build and upload the files of
+that commit, then re-run that run, which keeps its commit and its release notes:
+
+```bash
+gh run list --workflow release-and-publish.yml --commit <commit>
+gh run rerun <run-id> --failed
+```
+
+Files whose macos-x64 natives were never run (`--skip-x64-tests`) are refused. To release
+them anyway, name their commit before the re-run:
+`gh variable set ALLOW_UNTESTED_MAC_X64 --env release --body <commit>`.
 
 ### macOS and iOS files
 
@@ -379,6 +388,7 @@ builds them on an Apple silicon Mac, from a clean checkout of the commit on `mai
 
 ```bash
 scripts/build-mac-assets.sh            # builds and tests, into desktop/dist/mac-assets
+                                       # --dry-run takes a commit that is not on main
 scripts/publish-mac-assets.sh desktop/dist/mac-assets
 ```
 

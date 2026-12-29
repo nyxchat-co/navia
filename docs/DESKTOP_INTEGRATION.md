@@ -129,9 +129,10 @@ elsewhere to take the share down.
 On Linux `libnavia_call` depends on `libglib-2.0.so.0`, `libgobject-2.0.so.0` and `libgio-2.0.so.0`, which every
 desktop with GTK or Qt has; a minimal server image needs `libglib2.0-0`.
 
-The macOS and Windows paths are libwebrtc's own capturers (the same ones Chromium uses). CI builds the library for
-all five desktop targets and runs the unit tests of the list filter, the id and error mapping and the track
-handling; no screen is captured in CI, and the Wayland portal path has not run on a live compositor.
+The macOS and Windows paths are libwebrtc's own capturers (the same ones Chromium uses). The library is built for all five
+desktop targets (Linux and Windows in CI, macOS by `scripts/build-mac-assets.sh`); CI runs the unit tests of the list
+filter, the id and error mapping and the track handling; no screen is captured in CI, and the Wayland portal path has
+not run on a live compositor.
 
 ### One-to-one call: PeerLink
 

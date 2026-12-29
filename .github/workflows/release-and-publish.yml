@@ -6,7 +6,8 @@ on:
       - main
     paths:
       - 'rust/navia-core/Cargo.toml'
-  # Re-runs the release for the current main when a push run failed before tagging
+  # For wasm_tag, or a commit no push run exists for. A push run that failed is re-run instead
+  # (gh run rerun <run id> --failed), which keeps its commit and its release notes.
   workflow_dispatch:
     inputs:
       wasm_tag:
@@ -147,7 +148,7 @@ jobs:
             done
           done
           if [ -z "$RUN_ID" ]; then
-            fail "No successful PR Validation run of $SHAS holds all the artifacts (they are kept 7 days). Start PR Validation by hand on this commit with all_platforms, wait for it to pass, then start this workflow by hand. No tag was pushed and nothing was published."
+            fail "No successful PR Validation run of $SHAS holds all the artifacts (they are kept 7 days). Start PR Validation by hand on this commit with all_platforms, wait for it to pass, then re-run this run (gh run rerun $GITHUB_RUN_ID --failed). No tag was pushed and nothing was published."
           fi
           echo "Using PR Validation run $RUN_ID: https://github.com/$REPO/actions/runs/$RUN_ID"
           echo "RUN_ID=$RUN_ID" >> "$GITHUB_OUTPUT"
@@ -160,6 +161,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
+          ALLOW_UNTESTED_MAC_X64: ${{ vars.ALLOW_UNTESTED_MAC_X64 }}
         run: scripts/fetch-mac-assets.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$VERSION" mac-assets
 
       - name: Keep the checked Mac assets for the later jobs
@@ -168,6 +170,8 @@ jobs:
         with:
           name: mac-assets
           path: mac-assets
+          # A re-run of this job after a failure further down uploads the same name again.
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
 
@@ -796,8 +800,10 @@ jobs:
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
 
+      # A release finished through wasm_tag runs on whatever main is then: the draft is named for the tag's commit.
       - name: Delete the draft of the Mac assets
-        if: needs.release-and-publish.outputs.tag_created == 'true'
+        if: needs.release-and-publish.outputs.tag_created == 'true' || inputs.wasm_tag != ''
         run: |
-          gh release delete "mac-assets-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --yes \
-            || echo "::warning::the draft release mac-assets-$GITHUB_SHA was not deleted"
+          DRAFT="mac-assets-$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          gh release delete "$DRAFT" --repo "$GITHUB_REPOSITORY" --yes \
+            || echo "::warning::the draft release $DRAFT was not deleted"
