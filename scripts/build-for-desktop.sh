@@ -222,13 +222,19 @@ with open(zip_path + ".sha256", "w", newline="\n") as f:
 PY
 }
 
-# Strips the libraries of a --jar build, which kept their symbols for the bindings.
+# Strips the libraries of a --jar build, which kept their symbols for the bindings. A macOS library also
+# gets a neutral install name: the linker records the path it wrote to, which names the builder's folders,
+# and JNA loads by path.
 strip_libs() {
     if [ "$BUILD_JAR" = "true" ] && [ "$SUFFIX" = "so" ]; then
         "$STRIP_TOOL" --strip-unneeded "$@"
-    elif [ "$BUILD_JAR" = "true" ] && [ "$SUFFIX" = "dylib" ]; then
-        # strip invalidates the linker's ad-hoc signature, which arm64 macOS requires.
-        strip -x "$@"
+    elif [ "$SUFFIX" = "dylib" ]; then
+        local lib
+        if [ "$BUILD_JAR" = "true" ]; then strip -x "$@"; fi
+        for lib in "$@"; do
+            install_name_tool -id "@rpath/$(basename "$lib")" "$lib"
+        done
+        # Both invalidate the linker's ad-hoc signature, which arm64 macOS requires.
         codesign --force --sign - "$@"
     fi
 }

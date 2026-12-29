@@ -99,6 +99,7 @@ fi
 
 # No builder path in the binaries.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$NAVIA_ROOT=/navia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+export TARGET_CFLAGS="${TARGET_CFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
 echo -e "${GREEN}Building navia_coreFFI.xcframework (iOS $IPHONEOS_DEPLOYMENT_TARGET+)...${NC}"
 
