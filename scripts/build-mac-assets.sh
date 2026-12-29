@@ -102,6 +102,7 @@ else
 fi
 
 # No file may name the home folder of whoever built it.
+mkdir "$WORK/unpacked"
 for zip in "$OUTPUT_DIR"/*.zip; do
     unzip -q "$zip" -d "$WORK/unpacked/$(basename "$zip" .zip)"
 done
