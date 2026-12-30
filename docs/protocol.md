@@ -1976,10 +1976,14 @@ A mailbox sets or clears its verifier on its own link:
 **Call lane.** A relayed signal is delivered ahead of the queue:
 
 ```json
-{ "delivery_id": "<id>", "lane": "call", "age_ms": <n>, "json": <JWE> }
+{ "delivery_id": "<id>", "lane": "call", "age_ms": <n>, "ring_id": "<16 hex>", "json": <JWE> }
 ```
 
 - `age_ms` is the time the entry waited, on the mediator's clock. No client clock is sent.
+- `ring_id` is there only for a relay that asked for a ring: the id the mediator made for it, 16
+  lowercase hex digits and not all zero, which the ring wake and its cancel (5.9) carry too. It is
+  the same on every redelivery, so a device can tie the wake to the call. Otherwise the member is
+  absent, never null. Mediators before 1.25.0 do not send it, and a mailbox ignores it.
 - An entry past its `ttl_s` is not delivered. The lane holds at most 64 entries per callee.
 - The mediator tags each lane entry, and keys the ring limit, with
   `hex(SHA-256("navia/call-src/1" || auth)[0..8])`, a hash of the per-direction call token. It
