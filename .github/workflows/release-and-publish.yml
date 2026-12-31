@@ -6,7 +6,8 @@ on:
       - main
     paths:
       - 'rust/navia-core/Cargo.toml'
-  # Re-runs the release for the current main when a push run failed before tagging
+  # For wasm_tag, or a commit no push run exists for. A push run that failed is re-run instead
+  # (gh run rerun <run id> --failed), which keeps its commit and its release notes.
   workflow_dispatch:
     inputs:
       wasm_tag:
@@ -85,8 +86,8 @@ jobs:
       # The binaries and Kotlin bindings this release publishes are the ones PR Validation built for this very commit
       # (a run by hand on main) or for the head of the pull request that produced it, never those of whichever
       # validation run finished last: another PR validated after this one would otherwise ship its code under this
-      # version. Only a run with all_platforms holds the macOS, iOS and Windows binaries. This runs before the tag is
-      # pushed, and checks every artifact, so a miss fails the release before anything is published.
+      # version. Only a run with all_platforms holds the Windows binaries. This runs before the tag is pushed, and
+      # checks every artifact, so a miss fails the release before anything is published.
       - name: Find the validation run of this commit
         if: steps.check_tag.outputs.EXISTS == 'false'
         id: validation_run
@@ -124,10 +125,9 @@ jobs:
           # this workflow downloads. Event and conclusion are filtered here, not by the API: its `status` filter reads a
           # search index that can trail a run that finished minutes ago by hours, while `head_sha` alone is exact.
           WANT='["android-lib-arm64-v8a", "android-lib-x86_64", "android-tor-lib-arm64-v8a", "android-tor-lib-x86_64",
-                 "android-pt-aar", "navia-core-kotlin", "navia-tor-kotlin", "navia-ios-spm", "navia-desktop-jar",
-                 "navia-natives-linux-x64", "navia-natives-linux-arm64", "navia-natives-macos-arm64",
-                 "navia-natives-macos-x64", "navia-natives-windows-x64", "navia-call-jar", "navia-call-linux-x64",
-                 "navia-call-linux-arm64", "navia-call-macos-arm64", "navia-call-macos-x64", "navia-call-windows-x64"]'
+                 "android-pt-aar", "navia-core-kotlin", "navia-tor-kotlin", "navia-desktop-jar",
+                 "navia-natives-linux-x64", "navia-natives-linux-arm64", "navia-natives-windows-x64",
+                 "navia-call-jar", "navia-call-linux-x64", "navia-call-linux-arm64", "navia-call-windows-x64"]'
           RUN_ID=""
           for sha in $SHAS; do
             RUNS=$(gh api -X GET "repos/$REPO/actions/workflows/pr-validation.yml/runs" \
@@ -148,10 +148,32 @@ jobs:
             done
           done
           if [ -z "$RUN_ID" ]; then
-            fail "No successful PR Validation run of $SHAS holds all the artifacts (they are kept 7 days). Start PR Validation by hand on this commit with all_platforms, wait for it to pass, then start this workflow by hand. No tag was pushed and nothing was published."
+            fail "No successful PR Validation run of $SHAS holds all the artifacts (they are kept 7 days). Start PR Validation by hand on this commit with all_platforms, wait for it to pass, then re-run this run (gh run rerun $GITHUB_RUN_ID --failed). No tag was pushed and nothing was published."
           fi
           echo "Using PR Validation run $RUN_ID: https://github.com/$REPO/actions/runs/$RUN_ID"
           echo "RUN_ID=$RUN_ID" >> "$GITHUB_OUTPUT"
+
+      # The macOS and iOS files are not from a validation run: a maintainer builds them on a Mac from this commit and
+      # uploads them to the draft release mac-assets-<commit> (scripts/build-mac-assets.sh, publish-mac-assets.sh),
+      # which no pull request can write. This job checks them before the tag; the later jobs take the checked copy.
+      - name: Fetch the Mac assets of this commit
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
+          ALLOW_UNTESTED_MAC_X64: ${{ vars.ALLOW_UNTESTED_MAC_X64 }}
+        run: scripts/fetch-mac-assets.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$VERSION" mac-assets
+
+      - name: Keep the checked Mac assets for the later jobs
+        if: steps.check_tag.outputs.EXISTS == 'false'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mac-assets
+          path: mac-assets
+          # A re-run of this job after a failure further down uploads the same name again.
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Download Android artifacts from PR validation
         if: steps.check_tag.outputs.EXISTS == 'false'
@@ -436,7 +458,6 @@ jobs:
     if: github.repository == 'nyxchat-co/navia' && needs.release-and-publish.outputs.tag_created == 'true'
     permissions:
       contents: write
-      actions: read
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -451,17 +472,12 @@ jobs:
           echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
           echo "Detected version: v$VERSION"
 
-      # The same PR Validation run the Android binaries came from; the
-      # release-and-publish job picked it and checked this artifact exists.
-      - name: Download navia-ios-spm from PR validation
-        if: needs.release-and-publish.outputs.tag_created == 'true'
-        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+      # Built on a Mac from this commit; release-and-publish checked them.
+      - name: Download the Mac assets
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          workflow: pr-validation.yml
-          run_id: ${{ needs.release-and-publish.outputs.validation_run_id }}
-          name: navia-ios-spm
+          name: mac-assets
           path: ./ios-artifacts/
-          if_no_artifact_found: fail
 
       - name: Stage the iOS release assets
         if: needs.release-and-publish.outputs.tag_created == 'true'
@@ -469,12 +485,12 @@ jobs:
           RAW_VERSION: ${{ steps.get_version.outputs.RAW_VERSION }}
         run: |
           fail() {
-            echo "::error title=Incomplete navia-ios-spm artifact::$1"
+            echo "::error title=Incomplete iOS assets::$1"
             exit 1
           }
           for name in navia_coreFFI.xcframework.zip navia_coreFFI.xcframework.zip.checksum navia_core.swift navia_torFFI.xcframework.zip navia_torFFI.xcframework.zip.checksum navia_tor.swift NaviaPT.xcframework.zip NaviaPT.xcframework.zip.checksum; do
             COUNT=$(find ios-artifacts -type f -name "$name" | grep -c . || true)
-            [ "$COUNT" = 1 ] || fail "navia-ios-spm holds $COUNT files named $name, expected 1."
+            [ "$COUNT" = 1 ] || fail "the Mac assets hold $COUNT files named $name, expected 1."
           done
           ZIP=$(find ios-artifacts -type f -name navia_coreFFI.xcframework.zip)
           CHECKSUM=$(find ios-artifacts -type f -name navia_coreFFI.xcframework.zip.checksum)
@@ -527,9 +543,10 @@ jobs:
             ./ios-release/NaviaPT.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip
             ./ios-release/NaviaPT.xcframework-${{ steps.get_version.outputs.RAW_VERSION }}.zip.checksum
 
-  # Desktop assets: navia-desktop-<version>.jar and the five navia-natives zips, from the same PR
-  # Validation run as the Android and iOS binaries. Each zip carries its own SHA256SUMS and is
-  # checked against its .sha256 file before it is attached.
+  # Desktop assets: navia-desktop-<version>.jar, the five navia-natives zips and the call library. The
+  # jars and the Linux and Windows zips are from the same PR Validation run as the Android binaries,
+  # the macOS zips are Mac assets. Each zip carries its own SHA256SUMS and is checked against its
+  # .sha256 file before it is attached.
   desktop-release:
     runs-on: ${{ vars.RUNNER_LINUX_ARM64 || 'ubuntu-24.04-arm' }}
     timeout-minutes: 20
@@ -550,6 +567,12 @@ jobs:
           VERSION=$(grep -E '^version = ' rust/navia-core/Cargo.toml | cut -d'"' -f2)
           echo "VERSION=v$VERSION" >> $GITHUB_OUTPUT
           echo "RAW_VERSION=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Download the Mac assets
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: mac-assets
+          path: ./desktop-artifacts/mac/
 
       - name: Download the desktop jar from PR validation
         uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
@@ -590,12 +613,12 @@ jobs:
           }
           mkdir -p desktop-release
           JAR="navia-desktop-$RAW_VERSION.jar"
-          [ "$(find desktop-artifacts -type f -name "$JAR" | grep -c .)" = 1 ] || fail "expected exactly one $JAR in the validation run (is the version of Cargo.toml the one it built?)"
+          [ "$(find desktop-artifacts -type f -name "$JAR" | grep -c .)" = 1 ] || fail "expected exactly one $JAR in the artifacts (is the version of Cargo.toml the one it built?)"
           cp "$(find desktop-artifacts -type f -name "$JAR")" "desktop-release/$JAR"
           for platform in macos-arm64 macos-x64 windows-x64 linux-x64 linux-arm64; do
             ZIP="navia-natives-$platform-$RAW_VERSION.zip"
-            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the validation run"
-            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the validation run"
+            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the artifacts"
+            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the artifacts"
             cp "$(find desktop-artifacts -type f -name "$ZIP")" "desktop-release/$ZIP"
             cp "$(find desktop-artifacts -type f -name "$ZIP.sha256")" "desktop-release/$ZIP.sha256"
             (cd desktop-release && sha256sum -c "$ZIP.sha256") || fail "$ZIP does not match its .sha256 file"
@@ -608,13 +631,13 @@ jobs:
           grep -q 'uniffi/navia_core/' <<< "$LIST" || fail "$JAR has no uniffi.navia_core classes"
           grep -q 'uniffi/navia_tor/' <<< "$LIST" || fail "$JAR has no uniffi.navia_tor classes"
           CALL_JAR="navia-call-$RAW_VERSION.jar"
-          [ "$(find desktop-artifacts -type f -name "$CALL_JAR" | grep -c .)" = 1 ] || fail "expected exactly one $CALL_JAR in the validation run"
+          [ "$(find desktop-artifacts -type f -name "$CALL_JAR" | grep -c .)" = 1 ] || fail "expected exactly one $CALL_JAR in the artifacts"
           cp "$(find desktop-artifacts -type f -name "$CALL_JAR")" "desktop-release/$CALL_JAR"
           grep -q 'uniffi/navia_call/' <<< "$(unzip -l "desktop-release/$CALL_JAR")" || fail "$CALL_JAR has no uniffi.navia_call classes"
           for platform in macos-arm64 macos-x64 windows-x64 linux-x64 linux-arm64; do
             ZIP="navia-call-$platform-$RAW_VERSION.zip"
-            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the validation run"
-            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the validation run"
+            [ "$(find desktop-artifacts -type f -name "$ZIP" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP in the artifacts"
+            [ "$(find desktop-artifacts -type f -name "$ZIP.sha256" | grep -c .)" = 1 ] || fail "expected exactly one $ZIP.sha256 in the artifacts"
             cp "$(find desktop-artifacts -type f -name "$ZIP")" "desktop-release/$ZIP"
             cp "$(find desktop-artifacts -type f -name "$ZIP.sha256")" "desktop-release/$ZIP.sha256"
             (cd desktop-release && sha256sum -c "$ZIP.sha256") || fail "$ZIP does not match its .sha256 file"
@@ -776,3 +799,11 @@ jobs:
           (cd assets && sha256sum -- * > ../SHA256SUMS)
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+
+      # A release finished through wasm_tag runs on whatever main is then: the draft is named for the tag's commit.
+      - name: Delete the draft of the Mac assets
+        if: needs.release-and-publish.outputs.tag_created == 'true' || inputs.wasm_tag != ''
+        run: |
+          DRAFT="mac-assets-$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          gh release delete "$DRAFT" --repo "$GITHUB_REPOSITORY" --yes \
+            || echo "::warning::the draft release $DRAFT was not deleted"

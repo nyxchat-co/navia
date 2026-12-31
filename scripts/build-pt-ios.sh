@@ -8,7 +8,8 @@
 #
 # After the build the framework is checked: both slices present, arm64 only, the two start
 # functions declared in the header, no builder paths in the binary, the device binary within the
-# size budget. The sizes are printed.
+# size budget. The sizes are printed. NaviaPT.xcframework.zip and its SwiftPM checksum
+# (.zip.checksum) are written beside it.
 #
 # gomobile writes `MinimumOSVersion 100.0` into the framework's Info.plist on purpose (a SwiftPM
 # workaround, bind_iosapp.go); this script does not change it.
@@ -66,7 +67,7 @@ if [[ "$OSTYPE" != "darwin"* ]]; then
     echo "ERROR: the iOS build needs macOS with Xcode" >&2
     exit 1
 fi
-for tool in go xcodebuild lipo xcrun; do
+for tool in go xcodebuild lipo xcrun swift ditto; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "ERROR: $tool not found" >&2
         exit 1
@@ -165,8 +166,13 @@ if [ "$FAILURES" -ne 0 ]; then
     exit 1
 fi
 
-rm -rf "$FRAMEWORK"
+rm -rf "$FRAMEWORK" "$FRAMEWORK.zip" "$FRAMEWORK.zip.checksum"
 mv "$WORK_DIR/NaviaPT.xcframework" "$FRAMEWORK"
+cd "$OUTPUT_DIR"
+ditto -c -k --sequesterRsrc --keepParent NaviaPT.xcframework "$FRAMEWORK.zip"
+swift package compute-checksum "$FRAMEWORK.zip" > "$FRAMEWORK.zip.checksum"
 
 echo -e "${GREEN}✅ go-pt built for iOS${NC}"
 echo "XCFramework: $FRAMEWORK"
+echo "Zip:         $FRAMEWORK.zip"
+echo "Checksum:    $(cat "$FRAMEWORK.zip.checksum")"

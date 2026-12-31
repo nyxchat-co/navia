@@ -89,7 +89,7 @@ on the repository by git URL never has it.
 ```bash
 scripts/build-xcframework.sh
 ```
-Or wrap the `navia-ios-spm` CI artifact or a release's assets in a package of
+Or wrap a release's assets in a package of
 your own (see [Installation in the iOS Integration Guide](IOS_INTEGRATION.md#installation)).
 
 ### iOS: "UniFFI API checksum mismatch"
@@ -105,11 +105,10 @@ comment, moves its checksum.
 
 **Solutions:**
 
-1. Take both from one run of `scripts/build-xcframework.sh`, one
-   `navia-ios-spm` artifact or one release.
+1. Take both from one run of `scripts/build-xcframework.sh` or one release.
 2. After a Rust change to the FFI, commit the regenerated
-   `ios/Navia/Generated` with it; PR Validation fails while the committed copy
-   is stale.
+   `ios/Navia/Generated` with it; `scripts/check-swift-bindings.sh` fails while the
+   committed copy is stale.
 
 ### iOS: CocoaPods or `Navia.xcframework`
 

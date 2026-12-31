@@ -1,8 +1,8 @@
 # Nyx Protocol Specification
 
 Version of 2026-12-12. It describes navia 6.8.0, navia-didcomm and navia-messaging 5.0.1, the
-mediator 1.11.1, the token issuer 0.4.0, ratchet envelope version 3, and the Android and iOS
-apps of the same date.
+mediator 1.11.1 (payment marks as of 1.19.0), the token issuer 0.4.0, ratchet envelope version 3,
+and the Android and iOS apps of the same date.
 
 This document states what Nyx clients, the mediator, the payment issuer and the organisation
 gateway put on the wire, in enough detail to write a client that interoperates. It states
@@ -1050,15 +1050,16 @@ with an anonymous token (section 13). The mediator stores no payer and no accoun
 - `ok`: the mark was set and the token is spent. `already`: the DID carries the mark; the
   token is not spent. `spent`: the token was used before. `invalid`: the token does not
   verify, or is for another epoch. `gone`: the DID is bound to no account.
-- A token is accepted from 7 days before its epoch until the epoch ends. Marks and spent
-  tokens lapse 2 days after the epoch.
+- A token is accepted from 7 days before its epoch until the epoch ends. An `in` mark
+  counts in its epoch and in the next one; every other mark counts in its epoch only. Marks lapse
+  2 days after the next epoch ends, spent tokens 2 days after their own.
 
 While marks are enforced, the mediator answers `payment_required` to:
 
-- a forward whose `next` has no `in` mark for the current epoch;
+- a forward whose `next` has no `in` mark for the current or the previous epoch;
 - a `call-relay` with a ring wake whose `next` has no `ring` mark for the current epoch;
-- a `call-relay` without a ring wake whose `next` holds neither an `in` nor a `ring` mark for the
-  current epoch.
+- a `call-relay` without a ring wake whose `next` holds neither an `in` mark for the
+  current or the previous epoch nor a `ring` mark for the current one.
 
 The mediator keeps no window between two accounts. Before an offer, the caller funds an `in` mark
 on its own DID, so that the callee's answer and candidates, which are call relays to that DID,
@@ -1733,7 +1734,7 @@ in a durable per-device outbox. Items leave behind a user frame or at connect. F
 | `settings` | any | `rev`, … | profile, privacy level, defaults. Only the device where the change was made owes `profile` to peers. A device never runs below the account's level |
 | `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`; `lists` | a new conversation or group and the keys and lists of linking (below) |
 | `snapshot` | main | `id`, `seq`, `last`, `data` | a chunk of at most 32 KiB of the link archive. The data crosses three base64 layers (`data`, the inner message, the sealed frame), about 2.4 times in all: 32 KiB becomes about 78 KB, while 64 KiB (about 155 KB, more after padding to a size class and the forward wrapper) would sit too close to the 262,144-byte onion limit |
-| `ask`, `answer` | `ask`: linked, to main; `answer`: main | `id`, `op`, `args`; `id`, `ok`, `result` | a linked device asks the main device to do what needs a root. `op` is `show-code` (`args {}`, `result {"code"}`), `take-code` (`args {"code"}`, `result {"conv"}`), `create-group` (`args {"name", "members": [<root DID>]}`, `result {"group_id"}`) or `accept-group` (`args {"group_id"}`, `result {}`). On failure `ok` is false and `result` is `{"error"}`. The `code` of `take-code` is a word code, or the text of a contact's QR code or invite link; the main device tells them apart by format (the text of a QR code is JSON, a link is an invite link, anything else is read as words). For a QR code or link the main device checks it as it would one it scanned itself, looks for a chat with its owner, mints the receive DID, writes the PENDING conversation (named as the code names the contact), sends AUTH and the INVITE and answers `{"conv"}`, the id of that conversation. It asks nobody to name the contact, and a chat made this way cannot be verified in person. Besides `failed`, the error of such a `take-code` can be `invalid` (not a contact code) or `known` (a chat with its owner exists; nothing is sent). The new conversation reaches every other linked device in a `contact` item, as for `take-code` |
+| `ask`, `answer` | `ask`: linked, to main; `answer`: main | `id`, `op`, `args`; `id`, `ok`, `result` | a linked device asks the main device to do what needs a root. `op` is `show-code` (`args {}`, `result {"code"}`), `take-code` (`args {"code"}`, `result {"conv"}`), `create-group` (`args {"name", "members": [<contact DID>], "at"?}`, `result {"group_id"}`), `invite-group` (`args {"group_id", "members": [<contact DID>], "at"}`, `result {}`) or `accept-group` (`args {"group_id"}`, `result {}`). A `<contact DID>` is the contact's DID in our chat with them, `members` holds at most 100, and one that cannot be invited is skipped. `at` is the time of the request in milliseconds: the main device refuses with `stale` when it is more than 10 minutes from its own clock, since a request can wait hours for it. A `create-group` without `at` comes from an older app and is served. At the Maximum level the main device invites nobody for a linked device, because the request on the link pair and the invite on the contact's mailbox right after it would tie the two for the mediator: `invite-group` is refused with `main-only`, `create-group` makes the group without members. On failure `ok` is false and `result` is `{"error"}`. The `code` of `take-code` is a word code, or the text of a contact's QR code or invite link; the main device tells them apart by format (the text of a QR code is JSON, a link is an invite link, anything else is read as words). For a QR code or link the main device checks it as it would one it scanned itself, looks for a chat with its owner, mints the receive DID, writes the PENDING conversation (named as the code names the contact), sends AUTH and the INVITE and answers `{"conv"}`, the id of that conversation. It asks nobody to name the contact, and a chat made this way cannot be verified in person. Besides `failed`, the error of such a `take-code` can be `invalid` (not a contact code) or `known` (a chat with its owner exists; nothing is sent). The new conversation reaches every other linked device in a `contact` item, as for `take-code` |
 | `tokens`, `ring` | main | `epoch`, `tokens`; `callee`, `token` | the main device gives its payment tokens (13) and call ring tokens (10.1) to linked devices |
 | `unlink`, `account-delete` | main | none | the device wipes and closes its own accounts; or the account is deleted, and a device that is offline does so when it next connects |
 
@@ -2034,10 +2035,14 @@ A mailbox sets or clears its verifier on its own link:
 **Call lane.** A relayed signal is delivered ahead of the queue:
 
 ```json
-{ "delivery_id": "<id>", "lane": "call", "age_ms": <n>, "json": <JWE> }
+{ "delivery_id": "<id>", "lane": "call", "age_ms": <n>, "ring_id": "<16 hex>", "json": <JWE> }
 ```
 
 - `age_ms` is the time the entry waited, on the mediator's clock. No client clock is sent.
+- `ring_id` is there only for a relay that asked for a ring: the id the mediator made for it, 16
+  lowercase hex digits and not all zero, which the ring wake and its cancel (5.9) carry too. It is
+  the same on every redelivery, so a device can tie the wake to the call. Otherwise the member is
+  absent, never null. Mediators before 1.25.0 do not send it, and a mailbox ignores it.
 - An entry past its `ttl_s` is not delivered. The lane holds at most 64 entries per callee.
 - The mediator tags each lane entry, and keys the ring limit, with
   `hex(SHA-256("navia/call-src/1" || auth)[0..8])`, a hash of the per-direction call token. It
@@ -2529,6 +2534,6 @@ Version identifiers that appear on the wire or in key derivation:
 | Ring wait before a wake / offer too old to ring | 6 seconds / 50 seconds |
 | TURN credential lifetime / live per account | 600 seconds / 4 |
 | Payment batch / batches per credential per epoch / token / epoch | 1024 tokens / 3 / 354 bytes / one UTC month |
-| Token acceptance / mark lapse | from 7 days before the epoch / 2 days after it |
+| Token acceptance / mark lapse / spent token lapse | from 7 days before the epoch / 2 days after the next epoch / 2 days after the epoch |
 | Issuer records | deleted 12 months after the paid-through date |
 | Account close: DIDs per page / frames an hour | 64 / 200 |

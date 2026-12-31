@@ -200,9 +200,9 @@ scripts/build-tor-xcframework.sh
 (from the repository root.) This is how the apps get the library: the AAR carries `libnavia_tor.so` beside `libnavia_core.so`, and the root
 `Package.swift` has the `NaviaTor` product. How the apps consume them is in
 [ANDROID_INTEGRATION.md](../docs/ANDROID_INTEGRATION.md#tor-for-anonymous-whistles-navia-tor) and
-[docs/IOS_INTEGRATION.md](../docs/IOS_INTEGRATION.md#tor-anonymous-whistles). CI builds both in
-`.github/workflows/pr-validation.yml` (`tor-tests`, `tor-android-build`, and the navia-tor steps of
-`ios-build`, `ios-package` and `android-package`).
+[docs/IOS_INTEGRATION.md](../docs/IOS_INTEGRATION.md#tor-anonymous-whistles). PR Validation
+(`.github/workflows/pr-validation.yml`) builds the Android libraries (`tor-tests`, `tor-android-build`,
+`android-package`); `scripts/build-mac-assets.sh` builds the iOS framework.
 
 Size budgets (the build fails above them): `libnavia_tor.so` 11 MiB for arm64-v8a, 12 MiB for
 x86_64; the iOS binary of a slice 9 MiB. Raise a budget only after finding out why the library grew.

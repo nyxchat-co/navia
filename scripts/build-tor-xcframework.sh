@@ -19,7 +19,7 @@
 # links only system libraries, and its platform, minimum OS, install name, size and layout.
 #
 # The bindings, the header and the module map are also written to ios/NaviaTor/Generated, which the
-# root Package.swift compiles as the NaviaTor target and CI compares with the committed copy. They
+# root Package.swift compiles as the NaviaTor target and scripts/check-swift-bindings.sh compares. They
 # come from the device library of this build, so their UniFFI API checksums match the binary;
 # bindings from any other build fail at the first call with "UniFFI API checksum mismatch".
 #
@@ -105,8 +105,10 @@ if command -v rustup >/dev/null 2>&1; then
     done
 fi
 
-# RUSTFLAGS would replace the link arguments rust-tor/build.rs sets (the install name).
-unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+# Not the caller's flags, only these, which keep the builder's paths out of the binaries. The install name
+# is a link argument from rust-tor/build.rs, which RUSTFLAGS does not replace.
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--remap-path-prefix=$NAVIA_ROOT=/navia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
 echo -e "${GREEN}Building $FFI_MODULE.xcframework (iOS $MIN_IOS+)...${NC}"
 
@@ -136,8 +138,8 @@ echo -e "${YELLOW}Generating Swift bindings from $DEVICE_STATIC_LIB...${NC}"
 # without an error).
 cd "$TOR_DIR"
 # --no-format: uniffi-bindgen otherwise runs swiftformat when the machine has it, so the output
-# would depend on the machine. The committed ios/NaviaTor/Generated is unformatted, and CI fails
-# when the build's output differs from it.
+# would depend on the machine. The committed ios/NaviaTor/Generated is unformatted, and
+# check-swift-bindings.sh fails when the build's output differs from it.
 cargo run --locked --manifest-path "$BINDGEN_DIR/Cargo.toml" --features cli --bin uniffi-bindgen -- generate \
     --library "$DEVICE_STATIC_LIB" \
     --language swift \

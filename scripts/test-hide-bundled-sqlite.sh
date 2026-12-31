@@ -10,6 +10,7 @@
 #   - the FFI and the hidden helper are still there, and the group's members are one
 #   - an app that links the archive and defines its own sqlite3_open_v2 links without a duplicate
 #     symbol, in either order, and each side calls its own function
+#   - the script fails, leaving the archive as it was, when ld -r leaves one name defined twice
 #
 # Usage: scripts/test-hide-bundled-sqlite.sh      (needs Xcode's command line tools)
 
@@ -77,5 +78,28 @@ clang -arch arm64 -Wl,-force_load,libfake.a app.o -o app_first || fail "app afte
 clang -arch arm64 app.o -Wl,-force_load,libfake.a -o app_last || fail "app before the archive does not link"
 ./app_first || fail "app_first called the wrong sqlite3_open_v2"
 ./app_last || fail "app_last called the wrong sqlite3_open_v2"
+
+# An ld whose output defines one name twice, as that of Xcode 27 does with rustc's suffixed names.
+mkdir shim
+cat > shim/ld << SH
+#!/bin/bash
+"$(command -v ld)" "\$@" || exit
+while [ "\$1" != -o ]; do shift; done
+perl -pi -e 's/_twin_b/_twin_a/g' "\$2"
+SH
+chmod +x shim/ld
+cat > twin.c << 'C'
+int sqlite3_open_v2(void);
+__attribute__((visibility("hidden"))) int twin_a(void) { return sqlite3_open_v2(); }
+__attribute__((visibility("hidden"))) int twin_b(void) { return sqlite3_open_v2() + 1; }
+C
+clang -c -arch arm64 twin.c -o twin.o
+libtool -static -o libtwin.a sqlite.o twin.o 2>/dev/null
+cp libtwin.a libtwin.before
+if PATH="$WORK/shim:$PATH" "$HIDE" libtwin.a > twin.log 2>&1; then
+    fail "the hide script passes an object that defines one name twice"
+fi
+grep -q 'names more than once' twin.log || fail "the hide script failed for another reason: $(cat twin.log)"
+cmp -s libtwin.a libtwin.before || fail "the failed run changed the archive"
 
 echo "OK: hide-bundled-sqlite.sh and verify-no-sqlite-symbols.sh"

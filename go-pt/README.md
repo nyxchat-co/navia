@@ -140,8 +140,8 @@ delete them.
 `com.nyx:navia`; it is not inside the navia AAR, because an app can hold one gomobile library (the
 native library is always `libgojni.so`, the Java package `go`). `NaviaPT.xcframework` is a release
 asset (`NaviaPT.xcframework-<version>.zip` and its `.checksum`), and is not a target of
-`Package.swift`. PR Validation builds both (`pt-android-build`, and the NaviaPT steps of
-`ios-package`) and runs the host tests and the licence check (`pt-tests`). The apps add the modules
+`Package.swift`. PR Validation builds the AAR (`pt-android-build`) and runs the host tests and the
+licence check (`pt-tests`); `scripts/build-mac-assets.sh` builds the XCFramework. The apps add the modules
 of [LICENSES.md](LICENSES.md), with the Apache-2.0 NOTICE files, to their open-source notices.
 
 ## Modules

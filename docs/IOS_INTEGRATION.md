@@ -20,7 +20,7 @@ repository. Its library product `Navia` is made of two targets:
 
 The XCFramework is a build output and is not committed, so the package works
 by local path only: a dependency on this repository by git URL finds no
-XCFramework. Build it from source, or wrap the files of a CI run or a release
+XCFramework. Build it from source, or wrap the files of a release
 in a package of your own.
 
 The same package has a second library product, `NaviaTor`, for anonymous
@@ -62,8 +62,8 @@ named `navia_torFFI.xcframework`, `.zip`, `.zip.checksum` and `navia_tor.swift`.
 
 The script also regenerates `ios/Navia/Generated` (bindings, header and module map) from
 the same build; the navia-tor script regenerates `ios/NaviaTor/Generated`.
-Commit both with every Rust change to the FFI: CI fails when a committed copy
-differs from what the build generates.
+Commit both with every Rust change to the FFI: `scripts/check-swift-bindings.sh` fails when a committed
+copy differs from what the builds generated.
 
 Then add the checkout as a local package: in Xcode, **File > Add Package
 Dependencies… > Add Local…**, or in a manifest:
@@ -95,9 +95,9 @@ slice, without a device or signing:
 xcodebuild build-for-testing -scheme SPMSmoke -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 ```
 
-CI runs both.
+`scripts/test-spm-smoke.sh` runs both.
 
-### From a CI build or a release
+### From a release
 
 Every release attaches the files of one build, and a consumer needs all of them from that one
 build. For the core:
@@ -130,7 +130,7 @@ app does four things:
 The bindings check their UniFFI API checksums against the library at the first call, so a script
 that also compares the two before it installs anything turns a runtime stop into a build error.
 Nyx's iOS app does exactly this with `scripts/navia/fetch.sh`, which takes `--release <version>`,
-`--local <checkout>` or `--artifact <run-id>` and refuses a build that differs from its lock unless
+or `--local <checkout>` and refuses a build that differs from its lock unless
 `--update-lock` is given.
 
 ```bash
@@ -242,8 +242,8 @@ see [rust-tor/README.md](../rust-tor/README.md#bridges)). They are Go, in `go-pt
 ([README](../go-pt/README.md)), built with gomobile into `NaviaPT.xcframework`. It is **not** a
 target of `Package.swift`: the consuming app adds the XCFramework itself, from the release asset
 `NaviaPT.xcframework-<version>.zip` (unzipped, or by URL as a binary target with the checksum
-file's contents) or from the `navia-ios-spm` artifact. The zip is made with
-`ditto -c -k --sequesterRsrc --keepParent` and the checksum is `swift package compute-checksum`,
+file's contents). `scripts/build-pt-ios.sh` writes the zip with
+`ditto -c -k --sequesterRsrc --keepParent` and the checksum with `swift package compute-checksum`,
 like navia_torFFI's. The files are published from 2.2.0.
 
 ```bash
