@@ -219,7 +219,14 @@ writing anything:
 It then, in one transaction, replaces the ratchet pair `(own DID, O)` by `(own DID, N)` on a
 fresh session from `rk`, and files the peer's messages, reactions and quotes under `N`. There
 is no acknowledgement: the receiver's next frame to `N` is the confirmation. A later frame
-from `O` comes from an unknown peer and is dropped.
+from `O` comes from an unknown peer and is dropped, with one exception. For a direct chat the
+receiver keeps `O` and a time with it, one former DID per chat, because the mover may restore a
+backup made before the move and then speaks as `O` again (4.10). The time is the later of two: the
+DIDComm `created_time` of the ratchet frame that carried the rebind, and that of the last `init`
+accepted from `O`. Both were written by the mover, so how long the rebind waited for the receiver
+does not count. The second is read before the pair of `O` is dropped, since that drops the record
+of it. While it is kept, `O` counts as a DID in use: a move, a group invite, a roster or a whistle
+accept that names it for anybody else is refused.
 
 **Groups.** A member moves its group DID in the same way: it sends a `did-rebind` to every
 other member, each inside the session of that pair, and the receiver replaces the member's
@@ -640,6 +647,36 @@ send, it sends an inner message of type `navia-ratchet/1.0/hello` with an empty 
 
 An identity key that differs from the pinned one is accepted and reported to the user as a
 new device (2.3). It also starts a new device-list generation for that root (7.6).
+
+**An `init` from a DID the peer moved away from.** An `init` from `O` is accepted when its reason
+is `restored`, its recipient is the receiver's DID in the active direct chat whose peer moved from
+`O` last (2.5), no other chat and no group member holds `O`, and its `created_time` is later than the
+time kept with `O`; the age, the bundle and the 10-minute limit are checked as above, the limit over
+both DIDs. In one transaction the receiver
+drops the pair `(own DID, N)`, takes the `init` as one from a new device, files the peer's messages
+and devices under `O` again, and forgets both `N` and that `O` was a former DID. It always reports a
+new device to the user and clears the verification of the chat, whatever the identity key. A blocked
+chat stays blocked. The receiver owes the `hello` only: what it sent to `N` between the backup and the
+restore is not sent again, and a control frame that still waits for `N` is dropped. An `init` that is refused changes nothing, and every
+other frame from `O` is dropped. The time kept with `O` is what stops the mediator from delivering
+an old `init` of `O` again and moving the chat to an address whose keys the peer has deleted.
+
+Both times are read from the peer's own clock. If that clock was set back between an `init` from `O`
+and the move, the old `init` counts as later than the move and could be delivered again. If the
+restored phone's clock is behind, its `init` is refused until a later one passes. Not covered is a
+receiver that moved its own DID in the chat after the peer's backup was made: the restored peer
+writes to a DID the receiver no longer has. That chat needs a new invite.
+
+Each device of the receiver decides this for itself, so the devices of one account can disagree
+after it. A device on a 1.0 app kept no former DID and drops the `init`, and a device that the
+restored backup did not list is sent none. Such a device stays on `N`, which only the peer's old
+phone can read, if it still runs, while the others are on `O` again. Only a new invite brings them together.
+
+What proves the sender is the DIDComm authcrypt layer of the `init` (3.1), made with the private
+key-agreement key of `O` itself; the pair secret plays no part. Only the peer's own phone and its
+backups from before the move hold that key. Whoever opens such a backup can therefore take the chat
+back, as with any restore of a chat that never moved, which is what the report to the user and the
+cleared verification are for.
 
 An `init` to a group DID from a DID that no roster names yet is held in memory (at most 64,
 for 10 minutes) until a roster names it.
@@ -1295,7 +1332,8 @@ and its security rests on being used once and soon.
 
 Scanning the code of someone who is already a contact must not make a second chat, and must
 not tell the owner who scanned. Every chat made from a code holds the 32-byte pair secret of
-that code.
+that code. The secret is never in the code itself: it travels once, inside the ratchet, in the
+`invite-accept`.
 
 ```
 tag = HMAC-SHA-256(pair, "nyx-known/3" || 0x00 || code_did || 0x00 || nonce)[0..6]
@@ -1333,6 +1371,25 @@ proof = HMAC-SHA-256(pair of the chat that stays, "nyx-merge/1" || 0x00 || did_n
 
 Both ends fold the new chat into the old one. The receiver folds only on a valid proof and
 only a chat that has exactly those two DIDs.
+
+**What the pair secret proves.** Only that somebody has read the storage of one of the two
+sides. Both ends hold it, it lies in the conversations of every backup of either, a device linked
+by a main device before 1.0.2 was given it, and it never changes. It is good enough for folding two
+chats that both work, where the frame also comes from the proven peer of the old chat. It is **not a
+proof of identity**, and a client MUST NOT move an existing chat to other DIDs, or carry a
+verification over, because of it.
+
+**A chat without a session.** After a restore a chat has no session until the peer is heard from
+(7.5). When the peer moved to another DID after the backup was made (2.5), it may never get one:
+what the restored device sends goes to a DID nobody reads. From 1.0.2 a client leaves such a
+chat out of its set, and does not recognise a code by it unless the contact is blocked. The invite is
+then answered like a stranger's. Both people get a separate new chat that works, with a pair secret
+and a verification of its own; the old chat stays as it is and can still be read. Nothing tells the
+two people that it is the same contact.
+
+One exception follows. A code scanned after a restore and before the peer has answered makes a new
+chat even when the old one is about to work again, and both then stay. A restored device on 1.0
+still opens its old chat when it scans, until it is updated.
 
 ### 6.5 Lifetimes
 
@@ -1712,7 +1769,9 @@ device's own DID for that root; each bundle's `owner` is its owner DID.
 **Linking, in order.** (1) The new device mints its link DID and shows the link code (7.6). (2)
 The main device sends `link`, then the snapshot: the backup archive of 12.1 under a link scope,
 with every table except messages and attachments, **no secret at all**, plus the device lists,
-the device table and the own-device table. (3) The new device mints one DID and one ratchet
+the device table and the own-device table. The pair secret of a chat (6.4) is blank in it: only the
+main device shows and scans codes. A main device before 1.0.2 sent it along; a linked device clears
+the pair secrets it holds when it starts. (3) The new device mints one DID and one ratchet
 account per conversation and group, most recent first and at most 400 a day (the mediator allows
 500 new bindings a day), advertises them and answers with `device-keys`. (4) The main device signs
 version v + 1 per root, sends `lists` with the peers' spares, ring tokens and a share of its
@@ -1751,7 +1810,7 @@ frame needs a proven sender.
 | `navia/1.0/group-members` | by the inviter to every member it knows, after an accept | `{"group_id", "members": [{"name", "did", "admin"?: true}]}` |
 | `navia/1.0/group-info` | by the creator | `{"group_id", "name": {"rev", "value"}, "avatar": {"rev", "jpeg"}}` |
 | `navia/1.0/group-leave` | by the leaving member to every member it knows | `{"group_id", "erase"?: true}` |
-| `navia/1.0/group-remove` | by the creator | `{"group_id", "did"}` |
+| `navia/1.0/group-remove` | by the creator | `{"group_id", "did", "left"?: true}` |
 
 `group-invite` members:
 
@@ -1804,6 +1863,14 @@ existing group DID.
   MUST ignore `group-remove` and `group-info` from anyone else.
 - A removal that arrives before the receiver knows the creator is held, and applied when a
   roster names the creator.
+- The creator sends a `group-remove` again to a member that comes back after 29 days without a
+  frame, for each member that was removed or left meanwhile. `"left": true` says that the member
+  left by itself. The receiver honours it only within 31 days after an absence of its own; at any
+  other time it shows a removal, so a creator cannot pass a removal off as a leave. A 1.0 app
+  ignores `left` and shows a removal.
+- A `group-remove` made on a linked device of the creator reaches the creator's other devices as a
+  `sent` item (7.7). A device applies it only while the sender is on the account's device list for
+  that group.
 - A member that was removed or left is no longer sent to, and its sessions are deleted.
 
 ### 8.5 Messages
