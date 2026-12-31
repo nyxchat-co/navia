@@ -225,7 +225,8 @@ backup made before the move and then speaks as `O` again (4.10). The time is the
 DIDComm `created_time` of the ratchet frame that carried the rebind, and that of the last `init`
 accepted from `O`. Both were written by the mover, so how long the rebind waited for the receiver
 does not count. The second is read before the pair of `O` is dropped, since that drops the record
-of it.
+of it. While it is kept, `O` counts as a DID in use: a move, a group invite, a roster or a whistle
+accept that names it for anybody else is refused.
 
 **Groups.** A member moves its group DID in the same way: it sends a `did-rebind` to every
 other member, each inside the session of that pair, and the receiver replaces the member's
@@ -649,20 +650,27 @@ new device (2.3). It also starts a new device-list generation for that root (7.6
 
 **An `init` from a DID the peer moved away from.** An `init` from `O` is accepted when its reason
 is `restored`, its recipient is the receiver's DID in the active direct chat whose peer moved from
-`O` last (2.5), and its `created_time` is later than the time kept with `O`; the age, the bundle and
-the 10-minute limit are checked as above, the limit over both DIDs. In one transaction the receiver
+`O` last (2.5), no other chat and no group member holds `O`, and its `created_time` is later than the
+time kept with `O`; the age, the bundle and the 10-minute limit are checked as above, the limit over
+both DIDs. In one transaction the receiver
 drops the pair `(own DID, N)`, takes the `init` as one from a new device, files the peer's messages
 and devices under `O` again, and forgets both `N` and that `O` was a former DID. It always reports a
 new device to the user and clears the verification of the chat, whatever the identity key. A blocked
-chat stays blocked. The history of 7.5 is owed as for any `init` that brings a new identity key: the
-Android app sends it, the iOS app does not. An `init` that is refused changes nothing, and every
+chat stays blocked. The receiver owes the `hello` only: what it sent to `N` between the backup and the
+restore is not sent again, and a control frame that still waits for `N` is dropped. An `init` that is refused changes nothing, and every
 other frame from `O` is dropped. The time kept with `O` is what stops the mediator from delivering
 an old `init` of `O` again and moving the chat to an address whose keys the peer has deleted.
 
+Both times are read from the peer's own clock. If that clock was set back between an `init` from `O`
+and the move, the old `init` counts as later than the move and could be delivered again. If the
+restored phone's clock is behind, its `init` is refused until a later one passes. Not covered is a
+receiver that moved its own DID in the chat after the peer's backup was made: the restored peer
+writes to a DID the receiver no longer has. That chat needs a new invite.
+
 Each device of the receiver decides this for itself, so the devices of one account can disagree
 after it. A device on a 1.0 app kept no former DID and drops the `init`, and a device that the
-restored backup did not list is sent none. Such a device stays on `N`, which nobody may read any
-more, while the others are on `O` again. Only a new invite brings them together.
+restored backup did not list is sent none. Such a device stays on `N`, which only the peer's old
+phone can read, if it still runs, while the others are on `O` again. Only a new invite brings them together.
 
 What proves the sender is the DIDComm authcrypt layer of the `init` (3.1), made with the private
 key-agreement key of `O` itself; the pair secret plays no part. Only the peer's own phone and its

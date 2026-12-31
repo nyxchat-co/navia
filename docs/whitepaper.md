@@ -610,6 +610,8 @@ Both phones display the six digits and the user compares them before the transfe
 
 The vault is device-bound and never in a backup, so a restored phone has no duress PIN and no hidden-chat code until they are set again. Sessions with all contacts are rebuilt (section 3.5), and the restored device supersedes the old one at the mediator (section 2.1).
 
+A chat can move to a new address after a backup was made. A phone restored from that backup speaks from the old address, and the contact's app takes the chat back to it by itself. It says that the contact is on a new device and clears the verification, so compare the security code again. What proves the sender is the key of the old address, which is on the contact's phone and in backups from before the move. Whoever opens such a backup can take the chat back, exactly as with a chat that never moved. Messages sent between the backup and the restore are not sent again in such a chat.
+
 ## 11. Payments
 
 Nyx is a paid service. The design goal is that paying does not link a payment identity to a Nyx account.
