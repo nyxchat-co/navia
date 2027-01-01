@@ -70,6 +70,7 @@ An account is a set of keys the app makes on first start. There are no phone num
 | The mediator, malicious | Record the metadata of section 4.2 from then on. Drop, delay, reorder or replay ciphertext | Read or forge messages. Read traffic recorded earlier |
 | Push provider (Google, Apple, a UnifiedPush server) | See wake times per device and tell a call from a message | See senders or content |
 | TURN relay | See both call parties' network addresses, call times and volume | Decrypt media. Learn an identifier |
+| Group-call media server and its relay | See the participants' network addresses, how many are in a room, when and how much they send | Decrypt media. Learn a DID, a name or a group |
 | Organisation gateway, malicious | Read the metadata of whistle threads. Answer a new whistle as the organisation. Serve altered web code to operators | Open stored threads without an operator's keys. Learn a source's network address or main account |
 | Token issuer, payment processor, app store | Know that a payment was made, and by which store account or card | Learn which Nyx account the payment funds |
 | Someone who records traffic now and has a quantum computer later | Break the outer DIDComm layer and learn the sender and recipient identifiers of recorded frames. Read recorded call media | Read recorded message content, subject to the review status in section 13 |
@@ -297,7 +298,7 @@ Nyx has no read receipts, typing indicators or online status. It has delivery re
 - **A delivery receipt never travels alone.** The app holds it and sends it right behind the user's next frame to that contact, once the mediator has acknowledged that frame. A receipt the user's silence never releases is dropped at lock or when the process ends.
 - In a whistle thread, a receipt is held for a random 2 to 8 seconds and batched instead.
 - **Profile and group-info updates are held the same way.** A new name or picture, a group's new name or picture, and the profile sent after a contact is unblocked wait in the app's durable outbox, with no time limit, until another frame to the same DID has been acknowledged. They then go out behind that frame, so the mediator does not wake a phone for a change no person sent. A contact to whom the user never sends another frame keeps the old name or picture.
-- **Setup frames leave on their own and can wake a phone:** `init` (failed, new and restored) and `hello`; history resends; the first profile sent to a new contact; the group information sent to a new member; rosters and their relays, removals, leaves and invite answers; `contact-confirm` and `contact-merge`; and `did-rebind`. A `did-rebind` never rides behind another frame, because that would link a mailbox to the main account. Frames a person's own action produces (a message, reaction, edit, deletion, pin, timer change or chat deletion) also leave at once.
+- **Setup frames leave on their own and can wake a phone:** `init` (failed, new and restored) and `hello`; history resends; the first profile sent to a new contact; the group information sent to a new member; rosters and their relays, removals, leaves and invite answers; `contact-confirm` and `contact-merge`; and `did-rebind`. A `did-rebind` never rides behind another frame, because that would link a mailbox to the main account. Frames a person's own action produces (a message, reaction, edit, deletion, pin, timer change or chat deletion) also leave at once. A list of linked devices leaves on its own only in the two cases of section 15.2.
 - **A restored `init` is paced.** It repeats for a pair with no session every 10 minutes while the pair is younger than 24 hours, and every 7 days after that.
 
 ### 4.7 What a malicious mediator could do
@@ -309,6 +310,7 @@ Drop, delay, reorder or replay ciphertext; refuse service; withhold or keep atta
 The mediator, its database, its queue store, the blob store, the TURN relay, the token issuer and the organisation gateway run on servers we rent from Hetzner: two data nodes, one in Germany and one in Finland, and a third node in Germany that holds no user data and only votes.
 
 - Postgres runs under Patroni with etcd, with synchronous replication, so a committed write is on both data nodes. The queue store has a replica, and attachment blobs are mirrored every 15 seconds.
+- Group calls run through a media server on a further node of its own, which holds no database and no message.
 - Only the leading node runs the services. If it fails, the other node takes over automatically; measured, that is about 50 seconds. A planned switchover costs about 20 seconds. Clients reconnect by themselves.
 - The onion service has the same address on both nodes.
 - Backups are encrypted before they leave the node and copied off-host every 6 hours. Twenty-eight copies are kept off-host, about 7 days. Only the two newest copies hold a snapshot of the queue store.
@@ -329,7 +331,7 @@ The app deletes an account from Settings, after a confirmation and the PIN. It s
 - Backups of the mediator's database, 7 days. The token issuer's records, 12 months after the paid-through date (section 11.3).
 - A subscription. It is cancelled in the store.
 
-**Not recorded:** no log line, no tombstone and no counter says that an account was deleted. The only thing the mediator keeps about a closed address is the record of section 15.5, which deleting an account does not make. Contacts are not told. A forward to a deleted DID is answered `gone`, as for a contact who deleted a chat, and messages already sent stay on contacts' phones.
+**Not recorded:** no log line, no tombstone and no counter says that an account was deleted. The only thing the mediator keeps about a closed address is the record of section 15.5, which deleting an account does not make. Direct contacts are not told. Below the Maximum level, each group you administer is first handed to another member (section 6.1), and its members see that you left. A forward to a deleted DID is answered `gone`, as for a contact who deleted a chat, and messages already sent stay on contacts' phones.
 
 ## 5. Contact setup
 
@@ -388,7 +390,8 @@ A group has no group key and no server-side existence. Each member joins with a 
 - A group has the same per-message protection as a 1:1 chat, pair by pair.
 - A removed member cannot read later messages: nobody encrypts to it any more.
 - The mediator is not told about groups. It can infer one from fan-out traffic.
-- The group's creator is its only administrator. The apps accept a removal, a rename and a new picture only from the creator.
+- A group has one administrator, at first its creator. The apps accept a removal, a rename and a new picture only from the administrator.
+- An administrator who leaves names the member who takes over, in the message that says they left. Deleting an account below the Maximum level does the same for each group it administers, and members see an ordinary leave. At the Maximum level a deletion hands nothing over.
 - Membership changes are messages between members. There is no cryptographic transcript that all members agree on, so a malicious member could tell different members different things.
 - A group holds at most 100 members.
 - A member that runs on several devices (section 15) is still one member. Each message is encrypted separately for each of that member's devices, so a group of 100 members with five devices each costs up to 500 forwards per message.
@@ -412,13 +415,15 @@ c_i = AES-256-GCM(K_enc, nonce = 00 00 00 || final flag || u64(i), aad = header,
 
 **Size classes.** The content is padded before encryption: 64 KiB at least, then four classes per doubling (1.25, 1.5, 1.75 and 2 times a power of two), up to 100 MiB. The mediator grants an upload only at one of the 44 resulting sizes.
 
+**Copies at the Maximum level.** At Maximum, copies of one file sent to several chats are padded to sizes drawn at random and uploaded one after another, but someone who watches several mailboxes can still suspect they belong together. Each copy takes the size class of the file or one of the two above it. This does not hide a very large file: its copies stay close to one another in size, few accounts upload anything that big, and a file near the 100 MiB limit has fewer classes to draw from, or none.
+
 **Transfer.** The app asks the mediator for a grant and uploads or downloads through the mediator's own relay, with a random handle and a bearer token that are never the blob id. The mediator stores an opaque object and learns its size class, when it was uploaded and which account uploaded it. Only the uploading account can delete a blob. Blobs are deleted after 30 days.
 
 **Link previews** are off by default. Nothing is fetched until the user turns them on, and never in a whistle.
 
 ### 6.3 Calls
 
-Calls are one-to-one, voice or video, over WebRTC. There are no group calls. Whistle DIDs and organisation accounts can neither call nor be called.
+Calls are voice or video, over WebRTC, between two contacts or in a group. Whistle DIDs and organisation accounts can neither call nor be called. The paragraphs before "Group calls" below are about calls between two contacts.
 
 **Media.** Audio and video are encrypted end to end with DTLS-SRTP. The DTLS fingerprints travel in signalling messages that are authenticated-encrypted between the two contacts' pairwise DIDs, so a relay or the mediator cannot place itself in the middle without the fingerprints failing to match.
 
@@ -446,8 +451,18 @@ The callee gives the mediator the verifier. The caller presents the token. The m
 - Signalling and the DTLS key exchange are classical. A call is not protected against a later quantum computer.
 - The ring token is static per pair and direction. Whoever holds it, the contact or someone who took it from the contact's device, can make the callee's phone ring until the callee blocks the contact. A holder gains a ring, not a call: the offer inside is sealed to the callee's keys.
 - The mediator and the TURN relay are run by the same operator. Together they can link an account to a network address, and to the peer's address, for the duration of a call.
-- A person with linked devices (section 15) rings on every device. The first to answer wins and the others stop ringing without logging a missed call.
+- A person with linked devices (section 15) rings on every device that can take the call. The first to answer wins and the others stop ringing without logging a missed call.
+- A decline is not told to the caller or to a group. The server that carries the connection may still infer it from when the phone goes offline.
 - With Tor on, call signalling stays on Tor, but the media leaves from the phone's own address to the relay. The apps warn on both sides before such a call connects. Your contact never sees your address; the relay does.
+
+**Group calls.** A group call takes up to 50 participants and runs through a media server that we operate, which forwards each participant's encrypted stream to the others.
+
+- Each participant encrypts its media frames with its own random key and sends that key to the others inside the ratchet session of each pair. The media server never holds a key, a DID, a name or a group identifier. When someone leaves or is removed, the others change their keys.
+- All media goes through a relay in front of the media server. The other participants learn no network address; the server side sees every participant's.
+- The mediator sees which account opens a room, the group message that announces the call, and how many are in the room when someone asks. Joining is a request without an account. At the Standard level it comes from the address of your connection, so the operator can tell who joined. At Medium and Maximum it goes over Tor, and the media leaves from the phone's own address after a warning.
+- A phone rings for a group of at most eight members; in a larger one the call arrives like a message. A muted or hidden group does not ring, and the mediator sees that the address takes no rings.
+
+**Limits of group calls.** A participant who conspires with the media server can forge another participant's sound or picture, since every receiver holds the sender's key. A removed member who kept the room's secret can take a seat and see the shape of the traffic until the room lapses, at most 12 hours, but gets no new key.
 
 ## 7. Push
 
@@ -482,6 +497,8 @@ The mediator does not know what a forward contains, so any frame to a DID that a
 | Medium (Tor) | A UnifiedPush app where one is installed and approved; otherwise Google's push |
 | Maximum | No push service at all. The closed app is woken through the wake log (section 8.3) |
 
+A linked desktop has no push: nothing wakes it while it is closed.
+
 **Push stays outside Tor.** At the Medium level a wake still reaches the phone from Google or a push server over the phone's normal connection. The push provider can link the push token to the device and to the platform account. It learns nothing about who sent a message.
 
 ## 8. Tor and the privacy levels
@@ -502,7 +519,7 @@ The main connection to the mediator and all attachment transfers go to the media
 - A new account pays a proof of work when it first connects through the onion service, since no address is there to rate-limit.
 - The onion listener reads no peer address and no forwarded-for header, and logs neither.
 
-The mediator no longer sees the device's network address. **It still sees the account** and everything else in section 4.2. Push still uses Google or a push app (section 7.4), and a call's media still leaves from the phone's own address (section 6.3).
+The mediator no longer sees the device's network address. **It still sees the account** and everything else in section 4.2. Push still uses Google or a push app (section 7.4), and the media of a call, one-to-one or group, still leaves from the phone's own address (section 6.3).
 
 ### 8.3 Maximum: a mailbox per contact
 
@@ -522,7 +539,7 @@ tag = HMAC-SHA-256(wake key, "nyx-wake-tag/1" || u32(day) || u8(n))[0..8],  n in
 - A mailbox that is no longer needed is closed by its own request, at a delayed and spread-out time, and its queue, binding and slots are deleted.
 - Calls work between mailboxes: a mailbox sets its call verifier on its own link, and a ring is a wake-log entry with the same shape as any other.
 
-**What remains visible at Maximum.** The mediator sees each mailbox as an account that connects from Tor, with its own traffic. What links one user's mailboxes is nothing stored. A mediator that watched closely could still correlate mailboxes that connect at the same moments, or a mailbox link that opens right after a wake-log entry. The app spreads its dials by a random few seconds and closes idle links; it sends no cover traffic. The level gives every new contact and group a mailbox. A chat that already existed keeps its ordinary DID until it is moved onto a mailbox.
+**What remains visible at Maximum.** The mediator sees each mailbox as an account that connects from Tor, with its own traffic. What links one user's mailboxes is nothing stored. A mediator that watched closely could still correlate mailboxes that connect at the same moments, or a mailbox link that opens right after a wake-log entry. The app spreads its dials by a random few seconds and closes idle links; it sends no cover traffic. The level gives every new contact and group a mailbox. A chat that already existed keeps its ordinary DID until it is moved onto a mailbox. Linked devices at this level are described in section 15.3.
 
 ## 9. Whistles
 
@@ -545,7 +562,7 @@ For each whistle the app creates a new DID that is its own mediator account. Thi
 
 - connects only through Tor, to the mediator's onion service, on a circuit of its own, at every privacy level;
 - never shares a socket, a circuit or a stored record with the user's main account;
-- has no push registration and does no background work; the app polls when it is opened;
+- has no push registration and does no background work; the app polls when it is opened. At every return the main account connects first, and the first whistle's poll follows 5 to 45 s later, each further one after another random wait;
 - pays a proof of work at login instead of presenting any identity: a counter such that `SHA-256("nyx-pow-1" || challenge || DID || counter)` has enough leading zero bits, with a higher price for a new account than for a known one;
 - can forward only to organisations;
 - never pays and never sees the payment feature.
@@ -691,7 +708,7 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 
 **Calls**
 
-13. The TURN relay sees both parties' network addresses. With Tor on, call media still leaves from the phone's own address. There are no group calls.
+13. The TURN relay and the group-call media server's side see the participants' network addresses. With Tor on, call media still leaves from the phone's own address. In a group call, a participant who conspires with the media server can forge another's media.
 
 **Device**
 
@@ -712,11 +729,11 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 
 **Not built or not yet verified**
 
-22. No desktop app. Linked devices (section 15) exist in the protocol and in navia 6.9.0; the apps that use them come after.
+22. The desktop app is a linked device: it needs a phone as the main device, and nothing wakes it while it is closed.
 23. Push to iOS is not enabled in production, and nothing has been verified on iOS hardware.
 24. Store purchases have not been run against a real store, and payment enforcement starts at launch.
 25. Whistles over Tor have not been exercised on a public network end to end.
-26. The setup frames of section 4.6 leave on their own and can wake a phone: at most one profile per new contact and one group-info per new member, and `init`, `hello`, history resends, rosters, confirmations and `did-rebind`.
+26. The setup frames of section 4.6 leave on their own and can wake a phone: at most one profile per new contact and one group-info per new member, and `init`, `hello`, history resends, rosters, confirmations and `did-rebind`, and a device list in the two cases of section 15.2.
 
 **Account deletion**
 
@@ -766,7 +783,7 @@ An account can run on up to five devices: one main device and at most four linke
 
 ### 15.1 What is linked, and what is not
 
-Each device has its own mediator account, its own address (DID) for every contact and group, and its own ratchet keys. No key is copied between devices, and there is no account-wide key or identifier. The main device alone holds the keys of the addresses that contacts already verified. It is the only device that links, removes and creates contacts or groups. A linked device that needs one asks the main device and waits.
+Each device has its own mediator account, its own address (DID) for every contact and group, and its own ratchet keys. No key is copied between devices, and there is no account-wide key or identifier. The main device alone holds the keys of the addresses that contacts already verified. It is the only device that links, removes and creates contacts or groups. A linked device that needs one asks the main device and waits. At the Maximum level the main device does none of that for a linked device: showing your code, adding a contact, creating a group, inviting to one and accepting a group invite are done on the main device, because the request followed at once by its result would tie the two for the mediator. A device linked below Maximum is removed when the account moves to Maximum, after the app asks, and can be linked again.
 
 Why only one device holds those keys: with two signers and no server to order their changes, two devices could sign conflicting lists at once. A removed device would still hold the signing key, so removal would force a new address and a changed security code. A stolen unlocked device could evict the others. Malware on one computer could add a hidden device. Moving the main role is a backup or a transfer (section 10). After a loss, when the role moves by a restore on a new phone, the new main device has new session keys and tells every contact and every linked device of a contact. Each of them starts a new device list when it accepts that message, so the keys left on the old phone are not enough to change a list. Until a contact device has accepted it, a stolen main device still acts as the main device towards it.
 
@@ -777,23 +794,27 @@ For each contact, the main device signs the list of your linked-device addresses
 A contact's app encrypts each message separately for each listed device, in the ratchet session of that pair, so forward secrecy and the post-quantum ratchet apply per device exactly as before. A contact learns:
 
 - how many devices you use in that one chat or group, and their addresses;
-- roughly when that number changed: a new list leaves behind your next message to each contact, so two contacts do not see the change at the same moment.
+- roughly when that number changed: a new list normally leaves behind your next message to each contact, so two contacts do not see the change at the same moment.
 
-A contact does not learn device names or platforms. Two contacts cannot compare lists, because every address is unique to one contact. A list is never sent on its own: it travels behind a message that a person sent, so it cannot wake a phone.
+A contact does not learn device names or platforms. Two contacts cannot compare lists, because every address is unique to one contact.
+
+Linking a device sends nothing to any contact and wakes nobody. Below the Maximum level a list leaves ahead of your next message in two cases. A linked device is about to write to or call a contact that may not know it yet: the main device then sends the list, which can wake that contact's phone, and the linked device waits for this before it writes. Or a contact's message shows an old list and has just reached the server: the list goes back right behind it. At the Maximum level a list waits for a message in that chat.
 
 ### 15.3 Syncing your own devices
 
-Your devices talk over a pair of addresses of their own that never wake a phone. Over it they sync, through the same end-to-end ratchet: what you sent, what you read, mute, pin, archive, block, nickname and delete-for-me, and your profile and settings. A read is never sent alone: it waits for the next message you send or the next connection. Receipts go only to the device that sent the message.
+Your devices talk over pairs of addresses of their own that never wake a phone: each linked device has one with the main device. Over it they sync, through the same end-to-end ratchet: what you sent, what you read, mute, pin, archive, block, nickname and delete-for-me, and your profile, pictures and settings. The main device passes on to the other linked devices what one of them did, and keeps a copy that waits for a device for at most 30 days. A read is never sent alone: it waits for the next message you send or the next connection. Receipts go only to the device that sent the message.
 
-Some state stays per device: sessions, push registration, PIN, duress PIN, hidden chats, notification settings, drafts, scheduled sends and whistles. Linking sends a snapshot of conversations and settings and no secret. Message history is not sent through any server; it can move over the local network, as in section 10.2.
+Some state stays per device: sessions, push registration, PIN, duress PIN, hidden chats, notification settings, drafts, scheduled sends and whistles. Linking sends a snapshot of conversations and settings and no secret. Then the new device takes the message history from the main device over the local network, as in section 10.2, as part of setting up. The history is not sent through any server. The code that the camera would have read travels over the pair of your own devices, so no digits are compared. At the Standard level the linked device asks for the history by itself; with Tor for all chats or at Maximum, when you ask or when you are on the setup screen that waits for it.
 
-When a contact's app has not yet learned about a new device, your main device relays the messages the new device missed. A linked device therefore depends on the main device for such chats until the contact's next message arrives from either device.
+When a contact's app has not yet learned about a new device, your main device relays the messages the new device missed. A linked device therefore depends on the main device for such chats until the contact has the new list.
+
+**At the Maximum level** a linked device writes each chat from a mailbox of its own. It makes them only for chats added after it was linked, one at a time with long random gaps, so it usually takes days; until then the chat says that it is not set up there, and it does not ring. The device reports each new mailbox to the main device hours later, one at a time. A report is filled to a fixed size, but a large group still needs several report frames, so their number still hints at its size. You can ask for one chat at once, after a warning: the mediator can then tell that the chats you asked for belong to one person, and probably those the device set up by itself.
 
 ### 15.4 What the mediator learns
 
 The mediator stores nothing that ties your devices together. Each device is an independent account, with no shared row, key or counter. It sees one more kind of platform, `desktop`. One subscription covers all devices: the main device holds the credential and gives payment tokens to the others, and tokens carry only a month.
 
-A mediator that is malicious while it runs can pair your devices by timing: one sender writes to two queues at once, and your devices exchange sync messages after you send. Push providers see each device separately, and wakes of your devices coincide in time.
+A mediator that is malicious while it runs can pair your devices by timing: one sender writes to two queues at once, and your devices exchange sync messages after you send. At the Standard level, when you decline a ring or join a group call on one device, it tells your others at once so that they stop ringing, and the mediator can then tell that a call was declined on an account with several devices. At Medium and Maximum no such word is sent. Push providers see each device separately, and wakes of your devices coincide in time.
 
 ### 15.5 Removing a device, and limits
 
@@ -804,6 +825,6 @@ The main device can also cut the removed device off at the mediator. When a link
 Removal stops new messages to the device. It cannot erase what that device already holds. The addresses of a device that was not cut off and never connects again lapse after 90 days.
 
 - If the main device is lost with no backup, linked devices keep working with every existing contact but can no longer link, remove or add. The app says so.
-- A linked device chats and calls with existing contacts alone, but a new contact or group needs the main device online.
+- A linked device chats and calls with contacts that know it without the main device; a contact that does not know it yet, and a new contact or group, need the main device online.
 - A stale list from a linked device could re-add a removed device at a contact that has seen no list until the main device's next message.
 - A group or a contact you only read, and never write to, goes on sending to the old list, so a linked device receives that conversation through the main device only.
