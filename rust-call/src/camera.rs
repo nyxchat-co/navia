@@ -8,9 +8,7 @@ use livekit::webrtc::native::yuv_helper::abgr_to_i420;
 use livekit::webrtc::video_frame::{I420Buffer, VideoFrame, VideoRotation};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use nokhwa::pixel_format::RgbAFormat;
-use nokhwa::utils::{
-    CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
-};
+use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
 use nokhwa::Camera as Device;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -21,6 +19,9 @@ use crate::error::CallError;
 
 /// How long the person has to answer the camera permission dialog.
 const PERMISSION_WAIT: Duration = Duration::from_secs(60);
+
+/// What [`decode`] takes, the preferred first: a USB camera has the bandwidth for 720p at 30 pictures a second only as MJPEG.
+const DECODABLE: [FrameFormat; 3] = [FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12];
 
 /// Stops its capture thread when dropped, without waiting for it: a camera read can block for good.
 pub(crate) struct Camera {
@@ -91,14 +92,103 @@ fn open(id: Option<String>) -> Result<Device, CallError> {
             .map_or(CameraIndex::String(id), CameraIndex::Index),
         None => CameraIndex::Index(0),
     };
-    let wanted = CameraFormat::new(Resolution::new(1280, 720), FrameFormat::MJPEG, 30);
-    let format = RequestedFormat::with_formats(
-        RequestedFormatType::Closest(wanted),
-        &[FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12],
-    );
-    let mut device = Device::new(index, format).map_err(|_| CallError::Camera)?;
+    let mut device = open_format(index)?;
     device.open_stream().map_err(|_| CallError::Camera)?;
     Ok(device)
+}
+
+/// The camera `index`, set to its [`best_format`].
+#[cfg(target_os = "macos")]
+fn open_format(index: CameraIndex) -> Result<Device, CallError> {
+    let formats = nokhwa_bindings_macos::AVCaptureDevice::new(&index)
+        .and_then(|camera| camera.supported_formats())
+        .map_err(|_| CallError::Camera)?;
+    let best = best_format(&settable(&formats)).ok_or(CallError::Camera)?;
+    let exact = RequestedFormat::with_formats(RequestedFormatType::Exact(best), &DECODABLE);
+    Device::new(index, exact).map_err(|_| CallError::Camera)
+}
+
+/// The camera `index`, set to its [`best_format`], or back to the one it opens with when it refuses that.
+#[cfg(not(target_os = "macos"))]
+fn open_format(index: CameraIndex) -> Result<Device, CallError> {
+    let any = RequestedFormat::with_formats(RequestedFormatType::None, &DECODABLE);
+    let mut device = Device::new(index, any).map_err(|_| CallError::Camera)?;
+    let opened = device.camera_format();
+    if let Some(best) = best_format(&listed(&mut device)) {
+        // A Linux camera keeps a rate that nokhwa refused after it was set, and then does not open again
+        if set_format(&mut device, best).is_err() {
+            let _ = set_format(&mut device, opened);
+        }
+    }
+    Ok(device)
+}
+
+/// What the camera offers in each format of [`DECODABLE`]. nokhwa's list of everything ends on Windows after two pixel formats,
+/// which can leave out MJPEG.
+#[cfg(not(target_os = "macos"))]
+fn listed(device: &mut Device) -> Vec<CameraFormat> {
+    let mut formats = Vec::new();
+    for format in DECODABLE {
+        for (resolution, rates) in device
+            .compatible_list_by_resolution(format)
+            .unwrap_or_default()
+        {
+            formats.extend(
+                rates
+                    .into_iter()
+                    .map(|fps| CameraFormat::new(resolution, format, fps)),
+            );
+        }
+    }
+    formats
+}
+
+/// Deprecated for a request that nokhwa checks against the list that ends too early, see [`listed`].
+#[cfg(not(target_os = "macos"))]
+#[allow(deprecated)]
+fn set_format(device: &mut Device, format: CameraFormat) -> Result<(), nokhwa::NokhwaError> {
+    device.set_camera_format(format)
+}
+
+/// The last of `formats` for each resolution. nokhwa sets the last format of a resolution on a Mac, whatever its rate, and accepts
+/// only a format's highest rate, which it lists last; a rate that the format lacks raises an exception that ends the process.
+/// MJPEG is left out: nokhwa would ask for it as the format of the pictures, which AVFoundation does not promise to give.
+#[cfg(target_os = "macos")]
+fn settable(formats: &[CameraFormat]) -> Vec<CameraFormat> {
+    formats
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| {
+            formats[i + 1..]
+                .iter()
+                .all(|later| later.resolution() != f.resolution())
+                && f.format() != FrameFormat::MJPEG
+        })
+        .map(|(_, f)| *f)
+        .collect()
+}
+
+/// The format nearest to 1280x720 at 30 pictures a second, one under 15 a second only when there is no other. nokhwa's own
+/// `Closest` is no help: it wants the very pixel format and resolution it is given, and a Mac's camera has no MJPEG.
+fn best_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
+    formats
+        .iter()
+        .filter_map(|f| {
+            let rank = DECODABLE.iter().position(|d| *d == f.format())?;
+            let (dx, dy) = (
+                u64::from(f.width().abs_diff(1280)),
+                u64::from(f.height().abs_diff(720)),
+            );
+            let key = (
+                f.frame_rate() < 15,
+                dx * dx + dy * dy,
+                f.frame_rate().abs_diff(30),
+                rank,
+            );
+            Some((key, *f))
+        })
+        .min_by_key(|(key, _)| *key)
+        .map(|(_, f)| f)
 }
 
 fn capture(mut device: Device, source: &NativeVideoSource, stop: &AtomicBool) {
@@ -154,6 +244,8 @@ fn decode(frame: &nokhwa::Buffer) -> Option<(Vec<u8>, u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use nokhwa::utils::Resolution;
+
     use super::*;
 
     fn red(bytes: &[u8], format: FrameFormat) -> (Vec<u8>, u32, u32) {
@@ -181,6 +273,81 @@ mod tests {
         let (rgba, width, height) = red(&yuyv, FrameFormat::YUYV);
         assert_eq!((width, height, rgba.len()), (16, 16, 16 * 16 * 4));
         assert_red(&rgba);
+    }
+
+    fn format(width: u32, height: u32, format: FrameFormat, fps: u32) -> CameraFormat {
+        CameraFormat::new(Resolution::new(width, height), format, fps)
+    }
+
+    #[test]
+    fn the_format_nearest_to_720p_at_30_is_taken() {
+        use FrameFormat::{GRAY, MJPEG, NV12, YUYV};
+        let cases = [
+            (
+                "a Mac, which has no MJPEG",
+                vec![
+                    format(1920, 1080, YUYV, 30),
+                    format(1280, 720, YUYV, 30),
+                    format(640, 480, YUYV, 30),
+                ],
+                Some(format(1280, 720, YUYV, 30)),
+            ),
+            (
+                "a USB camera, slow without compression",
+                vec![
+                    format(1280, 720, YUYV, 10),
+                    format(1280, 720, MJPEG, 30),
+                    format(640, 480, YUYV, 30),
+                ],
+                Some(format(1280, 720, MJPEG, 30)),
+            ),
+            (
+                "no 720p",
+                vec![format(1920, 1080, NV12, 30), format(640, 480, NV12, 30)],
+                Some(format(640, 480, NV12, 30)),
+            ),
+            (
+                "nothing fast",
+                vec![format(1280, 720, YUYV, 5)],
+                Some(format(1280, 720, YUYV, 5)),
+            ),
+            (
+                "nothing that decodes",
+                vec![format(1280, 720, GRAY, 30)],
+                None,
+            ),
+        ];
+        for (name, formats, expected) in cases {
+            assert_eq!(best_format(&formats), expected, "{name}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_camera_is_set_to_the_last_format_of_a_resolution() {
+        use FrameFormat::{MJPEG, YUYV};
+        let formats = [
+            format(1280, 720, YUYV, 15),
+            format(1280, 720, YUYV, 30),
+            format(640, 480, YUYV, 30),
+            format(1280, 720, YUYV, 10),
+            format(1920, 1080, MJPEG, 30),
+        ];
+        assert_eq!(settable(&formats), formats[2..4]);
+    }
+
+    /// `cargo test -- --ignored the_first_camera` on a machine with a camera: nothing else shows what a real one delivers.
+    #[test]
+    #[ignore = "needs a camera and its permission"]
+    fn the_first_camera_gives_pictures() {
+        let mut device = open(None).unwrap();
+        let expected = device.resolution();
+        for _ in 0..30 {
+            let (rgba, width, height) = decode(&device.frame().unwrap()).unwrap();
+            assert_eq!((width, height), (expected.width(), expected.height()));
+            assert!(rgba.len() >= (width * height * 4) as usize);
+        }
+        device.stop_stream().unwrap();
     }
 
     #[test]

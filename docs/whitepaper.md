@@ -1,6 +1,6 @@
 # Nyx Security Whitepaper
 
-Version of 12 December 2026. It describes navia 6.9.0, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0, closed addresses as of 1.27.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
+Version of 12 December 2026. It describes navia 6.9.1, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0, closed addresses as of 1.27.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
 
 This paper says how Nyx protects messages, what its servers can see, and where the protection stops. It is written for readers who want to check the claims against the code. Every statement was taken from the source. Where a statement is about a server whose source is not published, the paper says so.
 

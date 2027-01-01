@@ -1,6 +1,6 @@
 # Navia API guide
 
-Navia 6.9.0 gives a Kotlin or Swift app three things through UniFFI: an encrypted store and DIDComm
+Navia 6.9.1 gives a Kotlin or Swift app three things through UniFFI: an encrypted store and DIDComm
 v2 messaging (`DidComInterface`), pairwise ratchet sessions (`RatchetEngine`), payment tokens, and a
 few free functions. This page is the short tour. Every export has full rustdoc (arguments, errors, edge
 cases) in `rust/navia-core/src/ffi/`; run `cargo doc --no-deps --open` in `rust/` to read it.

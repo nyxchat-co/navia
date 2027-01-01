@@ -60,13 +60,13 @@ android {
 
 1. Check that the asset exists:
 ```bash
-curl -fsSIL https://github.com/nyxchat-co/navia/releases/download/v6.9.0/navia-6.9.0.aar
+curl -fsSIL https://github.com/nyxchat-co/navia/releases/download/v6.9.1/navia-6.9.1.aar
 ```
 Downloading needs no token.
 
 2. Compare the hash with the release's `SHA256SUMS`:
 ```bash
-curl -fsSL https://github.com/nyxchat-co/navia/releases/download/v6.9.0/SHA256SUMS
+curl -fsSL https://github.com/nyxchat-co/navia/releases/download/v6.9.1/SHA256SUMS
 ```
 A mismatch means the file is not the one the release published. Do not pin the new hash.
 
@@ -441,7 +441,7 @@ If you're still experiencing issues:
 ```kotlin
 fun gatherDebugInfo(): String {
     return """
-        Navia Version: 6.9.0
+        Navia Version: 6.9.1
         Android Version: ${Build.VERSION.RELEASE}
         Device: ${Build.MANUFACTURER} ${Build.MODEL}
         ABI: ${Build.SUPPORTED_ABIS.joinToString()}
