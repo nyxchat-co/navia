@@ -679,7 +679,7 @@ The issuer logs no credential, hash or address, and has no column for a DID or a
 - **Tokens are bearer instruments.** A modified client can fund any DID. The batch size and the cap of three batches a credential a month bound sharing, not secrecy.
 - If Tor is blocked and the plain network is used, the issuer's network sees the device's address for that request. The issuer does not log it.
 - The blind-signature library has no published audit. It is checked against the RFC 9474 and RFC 9578 test vectors.
-- **Status.** The purchase flows for Google Play and the App Store are built in both apps. They have not yet been run against a real store. The mediator refuses unfunded traffic only while payment enforcement is switched on.
+- **Status.** The purchase flows for Google Play and the App Store are built in both apps. They have not yet been run against a real store. Payment enforcement is switched on in production: the mediator refuses unfunded traffic.
 
 ## 12. Limits and known issues
 
