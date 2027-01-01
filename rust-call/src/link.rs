@@ -260,9 +260,12 @@ impl PeerLink {
         let codecs = self.codecs.clone();
         let offer = run(async move {
             connection
+                // The legacy `offerToReceive*` options stay unset: `Default` sets them to false, which takes the receive
+                // direction off every transceiver, so the other side sends nothing.
                 .create_offer(OfferOptions {
                     ice_restart,
-                    ..Default::default()
+                    offer_to_receive_audio: None,
+                    offer_to_receive_video: None,
                 })
                 .await
                 .map_err(|_| CallError::Webrtc)
@@ -779,6 +782,36 @@ mod tests {
         assert!(answer.contains("m=video 0 "), "{answer}");
         offerer.hang_up();
         answerer.hang_up();
+    }
+
+    /// The direction line of each media section, in order.
+    fn directions(sdp: &str) -> Vec<&str> {
+        sdp.lines()
+            .filter(|l| {
+                matches!(
+                    *l,
+                    "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive"
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn our_offer_keeps_the_directions_of_the_plan() {
+        use Direction::{Inactive, RecvOnly, SendRecv};
+        for (audio, video, expected) in [
+            (SendRecv, Inactive, ["a=sendrecv", "a=inactive"]),
+            (SendRecv, SendRecv, ["a=sendrecv", "a=sendrecv"]),
+            (SendRecv, RecvOnly, ["a=sendrecv", "a=recvonly"]),
+        ] {
+            let link = link(vec![VideoCodec::Vp8]);
+            link.apply_plan(audio, video).unwrap();
+            for ice_restart in [false, true] {
+                let offer = link.create_offer(ice_restart).await.unwrap();
+                assert_eq!(directions(&offer), expected, "{offer}");
+            }
+            link.hang_up();
+        }
     }
 
     fn screen_track(link: &PeerLink) -> RtcVideoTrack {
