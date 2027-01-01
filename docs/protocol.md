@@ -585,7 +585,7 @@ message**, UTF-8 JSON:
 
 ```json
 { "id": "<message id>", "type": "<type URI>", "body": "<string>",
-  "created_time": <ms>, "sent_at": <ms, only on a resend of history>, "dl"?: "<b64url 8 bytes>" }
+  "created_time": <ms>, "sent_at": <ms, only on a resend of history>, "dl"?: "<b64url 8 bytes>", "adm"?: true }
 ```
 
 - `body` is always a string. A structured body is JSON serialised into that string.
@@ -596,6 +596,9 @@ message**, UTF-8 JSON:
 - `dl` is optional: the tag (7.6) of the recipient root's device list that the sender used, as
   `b64url` of 8 bytes. A sender that knows no list for the recipient omits it, and so does every
   sender whose recipient has one device. A receiver ignores a `dl` it does not understand.
+- `adm` is optional and only ever `true`: the sender, writing from its group DID, records the
+  recipient as that group's admin (8.4). Every ratchet message from a member's group DID to that
+  DID carries it, and no other message does.
 
 Only these types travel **bare**, as the DIDComm message itself, without the ratchet:
 
@@ -1554,13 +1557,14 @@ inner `body` string unless noted. `?` marks an optional member.
 | `navia/1.0/did-rebind` | ratchet | `{"did", "rk"}` | 2.5 |
 | `navia/1.0/devices` | ratchet, quiet | `{"list", "bundles"}` | 7.6 |
 | `navia/1.0/spare` | ratchet, quiet | `{"otk", "kem", "caps"}` | 7.6 |
-| `navia/1.0/link`, `navia/1.0/link-accept` | ratchet, first frames of a link pair | `{"nonce", "name"}`; the answer adds `"platform"` | 7.6 |
+| `navia/1.0/link`, `navia/1.0/link-accept` | ratchet, first frames of a link pair | `{"nonce", "name"}`; the answer adds `"platform"` and `"closings"?` | 7.6 |
 | `navia/1.0/sync` | ratchet, link pair only | `{"items": [{"t", …}]}` | 7.7 |
 | `navia/1.0/group-invite` | ratchet | section 8 | |
 | `navia/1.0/group-invite-accept` | ratchet, pre-key | section 8 | |
 | `navia/1.0/group-members` | ratchet | section 8 | the roster |
 | `navia/1.0/group-leave` | ratchet | section 8 | |
 | `navia/1.0/group-remove` | ratchet | section 8 | |
+| `navia/1.0/gcall-ring-key`, `gcall-ring-key-device` | ratchet, quiet | `{"group_id", "key", "n"}` | the key that lets a member ring this device for a group call. The main device sends the first type and a linked device the second. The receiver files it under the device it came from, takes the first type from a main device alone, and takes only a higher `n` |
 | `navia-ratchet/1.0/msg` | routed | `{"v": 1, "ct"}` | the container of every ratchet type (4.9) |
 | `navia-ratchet/1.0/init` | bare | bundle, `reason`, `have_until`? | 4.10 |
 | `navia-ratchet/1.0/hello` | ratchet | empty | carries a pre-key message when there is nothing to say |
@@ -1652,17 +1656,25 @@ mediator, that a device is running. Nyx therefore limits what leaves on its own.
   outbox, with no time limit, until another frame to the same DID has been acknowledged by the
   mediator. They are then sent behind it. A recipient to whom the sender never sends another
   frame keeps the old name or picture. Holding changes timing only, not the wire format.
-- **`devices` and `spare`** are quiet control rows. They are held in the sender's durable
-  outbox and sent behind the next frame that a person sent to the same root, like `profile`.
-  A newer `devices` row replaces an older one still waiting. An account with one device sends
-  neither, and its wire is unchanged (7.6).
+- **`devices`, `spare` and the ring keys** (`gcall-ring-key`, `gcall-ring-key-device`) are
+  quiet control rows. They are held in the sender's durable outbox and sent behind the next frame
+  that a person sent to the same root, like `profile`. A newer `devices` row replaces an older one
+  still waiting. An account with one device sends no `devices` and no `spare` (7.6).
+- **A `devices` row goes ahead of that frame in three cases**, all below the Maximum level and
+  never for a chat on a mailbox. A linked device asks for it (`announce`, 7.7) when it is about
+  to write to or call a contact that may not know it. Or a message of a contact names an older
+  list (`dl`, 7.6) and reached the mediator within 10 seconds of the main device's clock: the
+  list then goes right behind it, once for each recipient and list. Or a call `offer` less than
+  10 seconds old arrives from a device of a contact that is still owed the list. Linking or
+  removing a device sends nothing to any contact by itself, unless the person says that the
+  removed device was lost or stolen (7.6).
 - **`sync` items** leave behind a user frame or at connect. A `read` item never leaves alone
   (7.7).
 - **Setup frames are not held.** These leave on their own and can wake a phone: the `profile`
   sent in the handshake with a new contact; the `group-info` sent to a new group member; `init`
   (4.10) and `hello`; history resends (7.5); rosters and their relays, `group-remove`,
   `group-leave` and invite answers (section 8); `contact-confirm` and `contact-merge` (6.4,
-  6.6); and `did-rebind`. No frame is ever sent only to announce a device.
+  6.6); and `did-rebind`.
 - **`did-rebind`** is sent on the link of the new DID and MUST NOT ride behind a frame on
   another socket (2.5).
 
@@ -1748,7 +1760,8 @@ A device DID that a peer first learned from a `devices` row is **provisional**. 
 and the root (`verify_device_list` takes `expected_root` and refuses any other root); the pins
 and the claim logic belong to the caller, because the core stores none.
 
-**How a peer learns a list.** There are two ways, and no frame is sent only for this.
+**How a peer learns a list.** There are two ways. A list waits for a frame that leaves anyway,
+except in the cases of 7.3.
 
 - `navia/1.0/devices`, inner, sent by the main device to each device of each peer, quiet (7.3):
 
@@ -1773,44 +1786,67 @@ spares it holds to a device it links, and that device starts its sessions from t
 was consumed is replaced behind the sender's next frame. With no spare left, the `init` of 4.10
 applies on the first real send.
 
+**A contact that does not know a linked device yet.** The device sends a contact that it has not
+heard from, by a frame or an `init`, no `init` and no call until the main device has announced
+the chat (`announce`, 7.7). It asks when a message waits for a session, when a call is placed,
+before it joins a group call and before the start of a call it made leaves. A call waits 3
+seconds for the answer. What waits is asked for again after a pause that grows from 30 seconds to
+15 minutes, and at the next connect; a message that waits looks unsent.
+
 **`dl` and stale senders.** A sender puts the tag of the list it used into every inner message
 (4.9). On a mismatch or a missing `dl` the main device of the recipient relays the message to the
 devices the sender missed (`sync recv`, 7.7) and owes the sender the list as a quiet `devices`
 row. A linked device relays nothing. The relayed and the direct copy have the same `id` and make
-one message.
+one message. Below the Maximum level the owed list leaves at once when the sender is online (7.3);
+at the Maximum level it waits for a frame of that chat.
 
-**Removing a device.** The main device signs the next version without the device and sends it
-quietly, behind its next frame to each contact, so two contacts do not see the change at the same
-moment. Removal is therefore not instant: a contact that the main device never writes to keeps
-sending to the removed device until it gets the new list. The quiet `devices` row also rides
-behind the main device's own receipts, which closes the gap at that contact's next message. It sends `sync unlink` to the device (7.7), which closes its own accounts (5.14) and wipes
-its data. Removal stops new messages to the device. It cannot erase what the device already holds.
+**Removing a device.** The main device signs the next version without the device and drops its
+sessions with the device's DIDs. The removal is stored whole, in one write, before anything is
+sent. The new lists are quiet: each goes behind the next frame to its contact, or ahead of it in
+the cases of 7.3, so two contacts do not see the change at the same moment. Removal is therefore
+not instant: a contact that the main device never writes to keeps sending to the removed device
+until it gets the new list, or learns that the device's DID is closed (below). The person may say,
+at the removal or later, that the device was lost or stolen. Then every contact is owed the list at
+once, which can wake its phone, and a chat on a mailbox gets it at that mailbox's next turn. The
+main device tells the removed device with `sync unlink` (7.7), owed over the link pair until the
+mediator takes it; the device closes its own accounts (5.14) and wipes its data. Removal stops new
+messages to the device. It cannot erase what the device already holds.
 
-**Closings of a linked device.** A linked device signs the closing (5.15) of every DID it mints
-and gives it to the main device: for a device DID in the member `close` of its `device-keys` item,
-for its account DID and its link DID in a `closings` item (7.7). The main device checks each
-closing against the DID it was given for, keeps it in its encrypted database and never exports
-it, neither in a backup nor in the link snapshot. A device that has given one closing gives one
-with every DID: the main device refuses keys of it without a valid `close` and lists no such
-DID. When the main device holds no closing for a DID of a linked device, it asks with
-`closings-want`, at most once a day.
+**A move to the Maximum level.** A device linked below that level has a link pair that is no
+mailbox. When the account moves to Maximum, the main device asks the person first and then
+removes such a device. It can be linked again after the move.
+
+**Closings of a linked device.** A linked device says in its `link-accept` that it gives closings
+(`"closings": true`). It signs the closing (5.15) of every DID it mints and gives it to the main
+device: for a device DID in the member `close` of its `device-keys` item, for its account DID and
+its link DID in a `closings` item (7.7). The main device checks each closing against the DID it was
+given for, keeps it in its encrypted database and never exports it, neither in a backup nor in the
+link snapshot. It never signs one for a DID of its own. A device that gives closings gives one with
+every DID: the main device refuses keys of it without a valid `close` and lists no such DID. When
+the main device holds no closing for a DID of a linked device, it asks with `closings-want`, at
+most once a day.
 
 Removing a device also presents its closings to the mediator (`did-close`, 5.15), each **only on
-the socket that already forwards to that DID**. Below the Maximum level that is the main
-account's socket, with the account DID of the removed device last. At the Maximum level a device
-DID is a mailbox (2.4): its closing goes on that chat's own mailbox link, never on the main
-socket, only when the user chose to cut the device off at once, and the chats are taken one at a
-time, 30 to 90 seconds apart, so that the mediator does not learn from one event that they are
-one person's. A closing stays owed until it is answered `ok`.
+the socket that already forwards to that DID**. The account DID of the removed device goes after
+the others and never alone. Below the Maximum level the socket is the main account's, for a link
+DID that is a mailbox too. At the Maximum level a DID that is a mailbox (2.4) is closed on that
+chat's own mailbox link, never on the main socket, and only when the person says the device was
+lost or stolen; the mailboxes are taken one at a time, 30 to 90 seconds apart, so that the mediator
+does not learn from one event that they are one person's. There the account DID goes only where
+another DID of the device goes on the main socket too, so the account of a device whose DIDs are
+all mailboxes stays open until the level is lowered. A closing the mediator did not take stays
+owed. One answered `ok` or `invalid` is kept and presented again about a week later.
 
-A removed device that connects afterwards gets `closed` (5.2). When the closing is its own, it
-wipes its data as for `unlink`. The mediator cannot make it wipe otherwise: only the main device
-was ever given that signature.
+A removed device that connects afterwards gets `closed` (5.2). When the closing is for the DID it
+has just authenticated as, it wipes its data as for `unlink`. The mediator cannot make it wipe
+otherwise: only the main device was ever given that signature.
 
 **A closed device of a contact.** A `gone` with `closed` for a device DID of a peer says that the
 device was cut off. The sender stops using it: it is sent nothing and its frames and call signals
 are dropped. This lasts until a list of that root is applied. The DID is not retired by it, so
-that list is not refused for naming it.
+that list is not refused for naming it. While a device stands as closed, a message to its root
+carries no `dl`, which makes the root owe its list again, and that list is applied even at the
+version already held.
 
 **Link code.** A device that wants to join shows this JSON as a QR code:
 
@@ -1825,7 +1861,7 @@ It is valid for 10 minutes. `rk` is the short bundle of 4.1, and the ML-KEM key 
 invite scanner and invite links refuse it. The main device refuses a `level` below the account's
 and a fifth linked device, and asks for the PIN before it acts. It then starts a session to the
 link DID and sends `navia/1.0/link` (`{"nonce", "name"}`) as the first frame; the new device
-answers with `navia/1.0/link-accept` (`{"nonce", "name", "platform"}`).
+answers with `navia/1.0/link-accept` (`{"nonce", "name", "platform", "closings": true}`).
 
 **Losing the main device.** A restore on a new phone (12) moves the main role, and the old phone keeps the root keys. The restored main device has new ratchet identity keys. Its `restored` `init` goes to every peer root and to every listed device of every peer, with the root's list in `devices`, and each device that accepts it starts a new list generation. From then on the old phone cannot change the list at that device silently: its sessions with the root are gone, the spares it holds are void, and a root signature alone applies no list. It can still send an `init` of its own. The peer reports that as a new device and clears the verified mark, as for an account with one device (2.3), and the owner's device answers the frames it can no longer read with an `init` and takes the root back. Until a peer device has accepted the restored `init`, the old phone still acts as the main device towards it. This is the same at every privacy level, and no `did-rebind` is run for it.
 
@@ -1839,25 +1875,83 @@ cannot compare them.
 
 `navia/1.0/sync` travels between two own devices over their link pair and nowhere else. A link
 pair is a pair of link DIDs (2.2) that never wake: both are advertised with `class: chat` and
-`"wake": []`. The body is `{"items": [{"t": "<kind>", …}]}`. Every item is idempotent and waits
-in a durable per-device outbox. Items leave behind a user frame or at connect. Fixtures:
-`sync_v1.json` in navia.
+`"wake": []`. The body is `{"items": [{"t": "<kind>", …}]}`, at most 256 items. Every item is
+idempotent and waits in a durable per-device outbox. Items leave behind a user frame or at
+connect; an `ask`, its `answer` and a call word (`gcall-handled`) leave at once, and a report of a
+mailbox keeps times of its own (below). Fixtures: `sync_v1.json` in navia.
 
 | `t` | From | Body besides `t` | Rule |
 |---|---|---|---|
-| `sent` | any | `conv`, `inner` | a message, attachment, reaction, edit, delete for everyone, pin, `chat-timer`, `chat-delete`, group action or `gcall-start` that this device sent, after the first peer ACK. Applied by the normal inbound handler with the account's own root as sender: no unread, no notification, no receipt |
+| `sent` | any | `conv`, `inner`, `sent_at`? | a message, attachment, reaction, edit, delete for everyone, pin, `chat-timer`, `chat-delete`, group action or `gcall-start` that this device sent, after the first peer ACK. Applied by the normal inbound handler with the account's own root as sender: no unread, no notification, no receipt. `sent_at` is the time in ms the message left the device, from which a disappearing timer runs. The `inner` type `navia/1.0/gcall-handled` is a call word (below) |
 | `recv` | main | `conv`, `from`, `received_at`, `inner` | main device only: a message a stale sender did not fan out. Deduplicated on (root, `id`) |
-| `read` | any | `conv`, `until` | clears unread and notifications up to `until`. A disappearing timer that starts at read starts at `until`. **Never sent alone** |
-| `conv` | any | `conv`, `rev`, … | mute, pin, archive, block, nickname. The highest `rev` wins. On a mute or block each device re-advertises its own device DID |
+| `read` | any | `conv`, `until`, `ids`? | clears unread and notifications up to `until`. A disappearing timer that starts at read starts at `until`. `ids` names what was read, newest last: at most 500 message ids and 24 KiB of JSON for the item, left out when they do not fit. **Never sent alone** |
+| `conv` | any | `conv`, `rev`, … | `mute_until`, `pinned`, `archived`, `blocked`, `nickname`?, `share_avatar`?, `unread`?. The highest `rev` wins. On a mute or block each device re-advertises its own device DID. `share_avatar` is sent only as `false`, our picture switched off for this contact; no item switches it on. `unread` says that the chat was just marked unread by hand, or that the mark was taken off |
 | `local-delete` | any | `conv`, `ids` | delete for me |
-| `settings` | any | `rev`, … | profile, privacy level, defaults. Only the device where the change was made owes `profile` to peers. A device never runs below the account's level |
-| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`, `close`; `lists` | a new conversation or group and the keys and lists of linking (below). `close` is the b64url closing of `did` (7.6) |
+| `settings` | any | `rev`, `name`?, `name_rev`?, `level`?, `holds_unmoved`? | profile name, privacy level, defaults. `name_rev` is the profile revision of `name` and goes only with it. Only the device where the change was made owes `profile` to peers. A device never runs below the account's level. `holds_unmoved` comes only from the main device and only as `true`: at the Maximum level it keeps the report of a chat it has not moved to a mailbox yet (below) |
+| `picture` | any | `conv`?, `rev`, `jpeg`? | the account's own profile picture, or with `conv` the one chosen for that contact. `jpeg` is base64 of at most 32 768 bytes of JPEG; without it the picture is removed |
+| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`, `close`, `mailbox`?, `pad`?; `lists` | a new conversation or group and the keys and lists of linking (below). `close` is the b64url closing of `did` (7.6). `mailbox` is `true` when `did` is a mailbox. `pad` is filler in a report of a mailbox (below) |
 | `closings-want` | main | none | asks a linked device for its closings |
 | `closings` | linked, to main | `account`, `link`, `rows` | the b64url closings (7.6) of the device's account DID, of its link DID of this pair and, in `rows`, of at most 64 of its device DIDs. A device with more sends more items. The answer to `closings-want` covers every DID it has. At the Maximum level an item that names a mailbox is filled with a member `pad` (a string of `0`) until its JSON is 32,768 bytes long |
 | `snapshot` | main | `id`, `seq`, `last`, `data` | a chunk of at most 32 KiB of the link archive. The data crosses three base64 layers (`data`, the inner message, the sealed frame), about 2.4 times in all: 32 KiB becomes about 78 KB, while 64 KiB (about 155 KB, more after padding to a size class and the forward wrapper) would sit too close to the 262,144-byte onion limit |
-| `ask`, `answer` | `ask`: linked, to main; `answer`: main | `id`, `op`, `args`; `id`, `ok`, `result` | a linked device asks the main device to do what needs a root. `op` is `show-code` (`args {}`, `result {"code"}`), `take-code` (`args {"code"}`, `result {"conv"}`), `create-group` (`args {"name", "members": [<contact DID>], "at"?}`, `result {"group_id"}`), `invite-group` (`args {"group_id", "members": [<contact DID>], "at"}`, `result {}`) or `accept-group` (`args {"group_id"}`, `result {}`). A `<contact DID>` is the contact's DID in our chat with them, `members` holds at most 100, and one that cannot be invited is skipped. `at` is the time of the request in milliseconds: the main device refuses with `stale` when it is more than 10 minutes from its own clock, since a request can wait hours for it. A `create-group` without `at` comes from an older app and is served. At the Maximum level the main device invites nobody for a linked device, because the request on the link pair and the invite on the contact's mailbox right after it would tie the two for the mediator: `invite-group` is refused with `main-only`, `create-group` makes the group without members. On failure `ok` is false and `result` is `{"error"}`. The `code` of `take-code` is a word code, or the text of a contact's QR code or invite link; the main device tells them apart by format (the text of a QR code is JSON, a link is an invite link, anything else is read as words). For a QR code or link the main device checks it as it would one it scanned itself, looks for a chat with its owner, mints the receive DID, writes the PENDING conversation (named as the code names the contact), sends AUTH and the INVITE and answers `{"conv"}`, the id of that conversation. It asks nobody to name the contact, and a chat made this way cannot be verified in person. Besides `failed`, the error of such a `take-code` can be `invalid` (not a contact code) or `known` (a chat with its owner exists; nothing is sent). The new conversation reaches every other linked device in a `contact` item, as for `take-code` |
+| `ask`, `answer` | `ask`: linked, to main; `answer`: main | `id`, `op`, `args`; `id`, `ok`, `result` | a linked device asks the main device to do what it cannot do itself (below). On failure `ok` is false and `result` is `{"error"}` |
 | `tokens`, `ring` | main | `epoch`, `tokens`; `callee`, `token` | the main device gives its payment tokens (13) and call ring tokens (10.1) to linked devices |
 | `unlink`, `account-delete` | main | none | the device wipes and closes its own accounts; or the account is deleted, and a device that is offline does so when it next connects |
+| `left` | linked, to main | none | the linked device left of its own accord; the main device removes it from the lists |
+
+**Asks.** The `op` of an `ask` and its members:
+
+| `op` | `args` | `result` |
+|---|---|---|
+| `show-code` | `{}` | `{"code"}` |
+| `take-code` | `{"code"}` | `{"conv"}` |
+| `create-group` | `{"name", "members": [<contact DID>], "at"?}` | `{"group_id"}` |
+| `invite-group` | `{"group_id", "members": [<contact DID>], "at"}` | `{}` |
+| `accept-group` | `{"group_id", "group"?, "inviter"?}` | `{}` |
+| `history` | `{}` | `{"qr"}`: the code of a device transfer (12.2) |
+| `announce` | `{"conv", "at"}` | `{"announced": <conv>, "owed"?: [<DID>]}` |
+
+A `<contact DID>` is the contact's DID in our chat with them. `members` holds at most 100, and one
+that cannot be invited is skipped. `group` and `inviter` are the group id and the inviter's group
+DID of the invite that is accepted; `group_id` is the id of the asking device's row of that
+invite. The main device takes its own invite with that `group` and `inviter`, and answers done
+when it is already a member. `at` is the time of the request in milliseconds: the main device
+refuses with `stale` when it is more than 10 minutes from its own clock, since a request can wait
+hours for it. A `create-group` without `at` is served without that check.
+
+The `code` of `take-code` is a word code, or the text of a contact's QR code or invite link; the
+main device tells them apart by format (the text of a QR code is JSON, a link is an invite link,
+anything else is read as words). For a QR code or link the main device checks it as it would one
+it scanned itself, looks for a chat with its owner, mints the receive DID, writes the PENDING
+conversation (named as the code names the contact), sends AUTH and the INVITE and answers
+`{"conv"}`, the id of that conversation. It asks nobody to name the contact, and a chat made this
+way cannot be verified in person. The new conversation reaches every other linked device in a
+`contact` item.
+
+`announce` asks the main device to send the device lists still queued for a chat (7.3). It makes
+nothing new, and one ask per chat runs at a time. `owed` names recipients whose list cannot leave
+yet. A `stale` answer to it carries the main device's time in `now`. The asking device takes an
+answer with `announced` also when it no longer waits for it.
+
+The errors are `failed`, `unsupported`, `invalid` (not a contact code), `known` (a chat with its
+owner exists; nothing is sent), `main-only` and `stale`. At the Maximum level the main device
+answers `show-code`, `take-code`, `create-group`, `invite-group` and `accept-group` with
+`main-only`: each makes something under one of its DIDs right after a frame on the link pair, and
+the two together would tie them for the mediator. A linked device does not send these while the
+last `level` of the main device is Maximum. `announce` is `main-only` at Maximum and for a chat
+on a mailbox.
+
+**Call words.** `gcall-handled` tells the account's other devices that a ring was declined, or a
+group call joined, on this one. Its `inner` body is `{"group_id", "call_id", "how": "joined" |
+"declined"}` for a group call and `{"call_id", "how": "declined"}` for a one-to-one call. It is
+queued only at the Standard level, while no change of level is under way, while neither the chat
+DID nor the device's own DID is a mailbox, with the app unlocked and for a call started at most 45
+seconds earlier. The main device applies it and passes it to the other linked devices. It is
+dropped while Tor is in use.
+
+**Passing on.** Linked devices have no pair with each other. The main device applies what one of
+them sent and queues it for the others. A copy that waits for a linked device is kept for at most
+30 days, and at most 2 000 passed-on items wait for one device; at the Maximum level one chat holds
+at most 1 000 of them and 2 MiB.
 
 **The `contact` item.** `{"t": "contact", "rows": [<row>]}` holds 1 to 16 rows, one per new
 conversation. A row is `{"conv", "kind", "name", "data"?}`: `conv` is the conversation id,
@@ -1874,22 +1968,41 @@ others whole or not at all, and drops a row whose records are not exactly these.
 
 **Who may send what.** Only the main device sends `lists`, `snapshot`, `tokens`, `ring`, `answer`,
 `recv`, `unlink`, `account-delete` and `closings-want`. Only a linked device sends `device-keys`,
-`closings` and `ask`, and only to the main device. A `settings` item can never lower `level` below the account's. A receiver drops
+`closings`, `ask` and `left`, and only to the main device. A `settings` item can never lower `level` below the account's. A receiver drops
 any item from a device that may not send it. navia core does not parse sync items, so the apps
 enforce this. In `device-keys`, `root` is the root the device is named under and `did` is the
 device's own DID for that root; each bundle's `owner` is its owner DID.
+
+**Reports of a mailbox.** A `device-keys` item made at the Maximum level, or naming a mailbox, is
+filled with `pad`, a string of `0`, until its JSON is 32 768 bytes long, so that its size does not
+tell the size of a group; a large group still takes several items. Each such item leaves from 3
+to 24 hours after it was queued, one at a time in a random order, with 6 to 18 hours to the next
+one on that pair, on a link the device dialled by its own schedule and in a frame of its own. One
+that is 3 to 5 days late goes on the next link.
 
 **Linking, in order.** (1) The new device mints its link DID and shows the link code (7.6). (2)
 The main device sends `link`, then the snapshot: the backup archive of 12.1 under a link scope,
 with every table except messages and attachments, **no secret at all**, plus the device lists,
 the device table and the own-device table. The pair secret of a chat (6.4) is blank in it: only the
-main device shows and scans codes. A main device before 1.0.2 sent it along; a linked device clears
-the pair secrets it holds when it starts. (3) The new device mints one DID and one ratchet
-account per conversation and group, most recent first and at most 400 a day (the mediator allows
-500 new bindings a day), advertises them and answers with `device-keys`. (4) The main device signs
-version v + 1 per root, sends `lists` with the peers' spares, ring tokens and a share of its
-payment tokens, and queues the quiet `devices` rows. Until a contact has had one frame from
-either device, the new device is reached through the `recv` relay.
+main device shows and scans codes. (3) Below the Maximum level the new device mints one DID and
+one ratchet account per conversation and group, most recent first and at most 400 a day (the
+mediator allows 500 new bindings a day), advertises them and answers with `device-keys`. At the
+Maximum level it mints none for a chat that existed at the link: it makes a mailbox only for a chat
+made after, one at a time with random gaps (2.4). (4) The main device signs version v + 1 per root,
+sends `lists` with the peers' spares, ring tokens and a share of its payment tokens, and queues the
+quiet `devices` rows. Until a contact has the list, the new device gets what that contact sends
+through the `recv` relay. (5) The new device asks for the message history (`history`). At the
+Standard level it asks by itself until it has it; with Tor for all chats or at Maximum, when the
+person asks, or opens the setup screen that waits for it. The `qr` of the answer starts a device
+transfer over the local network (12.2); it came over the link pair, so no digits are compared.
+
+**A chat set up on request.** At the Maximum level a linked device whose link pair is a mailbox,
+and whose main device has sent `holds_unmoved`, lets the person ask for one chat that is not set
+up there, after a warning. The device makes that chat's mailbox, reports it and opens it without
+the waits above, so the mediator can tell that the chats asked for belong to one person, and
+probably those the device set up by itself. Such a report is filled but keeps none of the times.
+The main device keeps a report that says `mailbox` for a chat it has not moved to a mailbox yet,
+and takes it once it has.
 
 **What stays per device:** ratchet sessions, push registration, PIN, duress PIN, hidden chats,
 notification settings, drafts, scheduled sends and whistles. Receipts go only to the device that
@@ -1921,9 +2034,9 @@ frame needs a proven sender.
 | `navia/1.0/group-invite` | by a member, in the direct chat with the invitee | `{"group_id", "did", "nonce", "group_name", "inviter_name", "invitee"?, "rk"?, "admin_did"?, "timer"?}` |
 | `navia/1.0/group-invite-accept` | by the invitee, from its new group DID, as a pre-key message to `did` | `{"group_id", "nonce", "name", "invitee"?}` |
 | `navia/1.0/group-members` | by the inviter to every member it knows, after an accept | `{"group_id", "members": [{"name", "did", "admin"?: true}]}` |
-| `navia/1.0/group-info` | by the creator | `{"group_id", "name": {"rev", "value"}, "avatar": {"rev", "jpeg"}}` |
-| `navia/1.0/group-leave` | by the leaving member to every member it knows | `{"group_id", "erase"?: true}` |
-| `navia/1.0/group-remove` | by the creator | `{"group_id", "did", "left"?: true}` |
+| `navia/1.0/group-info` | by the admin | `{"group_id", "name": {"rev", "value"}, "avatar": {"rev", "jpeg"}}` |
+| `navia/1.0/group-leave` | by the leaving member to every member it knows | `{"group_id", "erase"?: true, "admin"?: "<group DID>"}` |
+| `navia/1.0/group-remove` | by the admin | `{"group_id", "did", "left"?: true}` |
 
 `group-invite` members:
 
@@ -1931,7 +2044,7 @@ frame needs a proven sender.
   bundle of that DID.
 - `invitee`: the pairwise DID the invite is addressed to, so that a forwarded invite cannot
   be redirected.
-- `admin_did`: the creator's group DID.
+- `admin_did`: the admin's group DID.
 - `timer`: the group's disappearing-messages setting (7.2).
 
 ### 8.2 Joining
@@ -1971,19 +2084,31 @@ existing group DID.
   the roster as a tombstone: its DID never becomes valid again, so a stale roster cannot
   bring it back. With `"erase": true` the receiver first erases that member's messages in the
   group.
-- The creator is the DID in `admin_did`, written once and never changed, and marked `admin`
-  in a roster. Only the creator removes members and sets the group name and picture. A client
-  MUST ignore `group-remove` and `group-info` from anyone else.
-- A removal that arrives before the receiver knows the creator is held, and applied when a
-  roster names the creator.
-- The creator sends a `group-remove` again to a member that comes back after 29 days without a
+- A group has one admin, at first its creator: the DID in `admin_did`, marked `admin` in a
+  roster. Only the admin removes members and sets the group name and picture. A client MUST ignore
+  `group-remove` and `group-info` from anyone else.
+- A removal that arrives while the receiver knows no admin, or from a member that may be the next
+  one, is held for at most 30 days (at most 64 per sending member) and applied when a roster or a
+  leave makes the sender the admin.
+- The admin sends a `group-remove` again to a member that comes back after 29 days without a
   frame, for each member that was removed or left meanwhile. `"left": true` says that the member
   left by itself. The receiver honours it only within 31 days after an absence of its own; at any
-  other time it shows a removal, so a creator cannot pass a removal off as a leave. A 1.0 app
-  ignores `left` and shows a removal.
-- A `group-remove` made on a linked device of the creator reaches the creator's other devices as a
+  other time it shows a removal, so an admin cannot pass a removal off as a leave.
+- A `group-remove` made on a linked device of the admin reaches the admin's other devices as a
   `sent` item (7.7). A device applies it only while the sender is on the account's device list for
   that group.
+- **Handing the group over.** An admin that leaves names its successor in `admin` of its own
+  `group-leave`; there is no other frame for it. It can name only a member that has sent it `adm`
+  (4.9). A receiver takes `admin` only from the leaver's root, never from a copy of one of its
+  linked devices, keeps it with the record of the leaver, and moves the admin along the names that
+  departed admins gave until it reaches a member that is still there. The revisions of the group
+  name and picture then start again. An admin that leaves and names nobody leaves the group
+  without an admin.
+- A linked device of an admin cannot leave a group with other members that the account
+  administers; that is done on the main device.
+- Deleting the account below the Maximum level first leaves each administered group, naming the
+  member with the longest standing that can take over. The other members see that the admin left
+  the group. A group on a mailbox, and every group at the Maximum level, is not handed over.
 - A member that was removed or left is no longer sent to, and its sessions are deleted.
 
 ### 8.5 Messages
@@ -1999,6 +2124,9 @@ fetches it. There is no ordering protocol; a receiver orders by the mediator's `
   direct that DID's frames into A. Closing this needs a `group_id` in message frames.
 - A member the leaver never learned of gets no `group-leave` and keeps sending. The leaver's
   device drops those frames.
+- A member that the admin's `group-leave` never reaches keeps the former admin, and does not
+  apply removals, names or pictures of the new one.
+- A group whose admin is lost without leaving keeps no one who can remove members.
 
 ## 9. Attachments
 
@@ -2030,6 +2158,11 @@ The plaintext is padded to `padded_size` before encryption:
 - otherwise four classes per doubling: 1.25, 1.5, 1.75 and 2 times `2^E`, the smallest that
   holds the length;
 - 104 857 600 (100 MiB) is the last class and the largest attachment.
+
+At the Maximum level a copy of a file that goes to several chats, and a file encrypted again from
+the device's own copy, takes the class of its length or one of the two above it, drawn at random
+and never above the last. A photo small enough to be downloaded by itself stays so, and a whistle
+attachment takes the class of its length.
 
 The object size is `ct_size = 72 + padded_size + 16 * n`, with `n` the number of chunks. That
 gives 44 values, from 65 624 bytes. The mediator grants an upload only at one of them.
@@ -2097,7 +2230,8 @@ takes in its `accept` (11.3).
 
 ## 10. Calls
 
-Calls are one to one, voice or video, over WebRTC with DTLS-SRTP. All media is relayed
+This section covers one-to-one calls; group calls run through a media server and are not
+described here. A call is voice or video, over WebRTC with DTLS-SRTP. All media is relayed
 through TURN; the two devices never learn each other's address. Signalling goes through the
 mediator on a lane of its own.
 
@@ -2205,7 +2339,7 @@ device identifiers or names. Call messages get no receipt.
 | `answer` | callee | `rev` of the offer or renegotiate it answers; `media`; `sdp` | 60 |
 | `ice` | either | `ufrag`; `candidates`: `[{"candidate", "sdp_mid"?, "sdp_m_line_index"}]`; `complete` | 60 |
 | `renegotiate` | either | `rev`; `reason`: `ice_restart` or `media`; `media`; `sdp` | 60 |
-| `end` | either | `reason`: `hangup`, `cancelled`, `timeout`, `declined`, `busy`, `failed`, `glare`, `elsewhere` | 86 400 |
+| `end` | either | `reason`: `hangup`, `cancelled`, `timeout`, `declined`, `busy`, `failed`, `glare`, `elsewhere`. `declined` and `busy` are read and not sent | 86 400 |
 | `ringing` | reserved | not sent: it would reveal that the callee's device is online | 60 |
 
 A sender MUST keep to these limits:
@@ -2225,9 +2359,15 @@ A sender MUST keep to these limits:
 (`call_verifier(device DID, peer root)`, 10.1). The caller's main device derives `call_token(own
 root, callee device DID)` for each callee device, gives the tokens to its linked devices over
 `sync ring`, and sends one ringing relay per callee device. The first `answer` wins, and the
-caller sends `end` with `elsewhere` to the rest, which log no missed call. `declined` or `busy`
-from one device ends the call on all. A signal is accepted when its proven sender is any device
+caller sends `end` with `elsewhere` to the rest, which log no missed call. A `declined` or `busy`
+that the caller reads from one device ends the call on all. A signal is accepted when its proven sender is any device
 of the peer root.
+
+**A declined call.** A callee sends no `end` until its `answer` has left. A ring that is
+declined, runs out or finds the callee busy ends with nothing on the wire: the caller rings for its
+60 seconds and shows that there was no answer. A decline is not told to the caller or to a group.
+The server that carries the connection may still infer it from when the phone goes offline. The
+callee's own other devices may be told (`gcall-handled`, 7.7).
 
 A receiver SHOULD be lenient: an `end` without `reason` reads as `hangup`, a missing `media`
 as audio only, and a candidate without `sdp_mid` is accepted. The two apps differ in
@@ -2297,7 +2437,9 @@ For each whistle the source mints a fresh DID and uses it as a mediator account 
   forward to it.
 - A frame over 262 144 bytes is not sent.
 - The app connects only when it has a reason, closes the link after 10 seconds idle, and
-  polls after a random delay. There is no push for a whistle.
+  polls after a random delay: on each return to the foreground the first whistle is polled 5 to
+  45 seconds after the return and each further one after another random wait. There is no push
+  for a whistle.
 
 Mediator limits per whistle account, by default: 60 forwards an hour, 300 a day, and 5 first
 contacts a day.
@@ -2451,6 +2593,8 @@ ackTag     = HMAC-SHA-256(ackKey, "nyx-transfer-v1 imported")
   they match, the old phone sends `confirmTag`, and the new phone checks it. A man in the
   middle gives the two sides different keys, so the transfer ends on both.
 - The archive is then sent in session mode under `archiveKey`.
+- A linked device that takes the history of its main device gets the QR text over their link
+  pair (`history`, 7.7), so no digits are shown or compared, and the main device does not retire.
 - The new phone sends `ackTag` once the import is committed. The old phone retires only on a
   verified one.
 - Handshake frames are a 4-byte length and at most 64 bytes.
