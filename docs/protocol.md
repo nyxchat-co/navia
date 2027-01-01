@@ -1,7 +1,7 @@
 # Nyx Protocol Specification
 
-Version of 2026-12-12. It describes navia 6.8.0, navia-didcomm and navia-messaging 5.0.1, the
-mediator 1.11.1 (payment marks as of 1.19.0), the token issuer 0.4.0, ratchet envelope version 3,
+Version of 2026-12-12. It describes navia 6.9.0, navia-didcomm and navia-messaging 5.0.1, the
+mediator 1.11.1 (payment marks as of 1.19.0, closed DIDs as of 1.27.0), the token issuer 0.4.0, ratchet envelope version 3,
 and the Android and iOS apps of the same date.
 
 This document states what Nyx clients, the mediator, the payment issuer and the organisation
@@ -789,6 +789,16 @@ for that socket's challenge only.
 A failed AUTH is answered with a plaintext text frame, `Authentication failed` or
 `pow_required`, and the socket closes.
 
+A closed DID (5.15) cannot be an account. The mediator answers its AUTH with a plaintext frame
+that holds the closing, and closes the socket with WebSocket code 4002:
+
+```json
+{ "type": "navia/1.0/closed", "closing": "<b64url blob>" }
+```
+
+Anybody who reaches the mediator can send such bytes, so a client acts on them only when
+`verify_did_closing` returns the DID it authenticated as. Any other frame is a failed AUTH.
+
 ### 5.3 Session
 
 The mediator acknowledges AUTH with `navia/1.0/ack`:
@@ -797,7 +807,7 @@ The mediator acknowledges AUTH with `navia/1.0/ack`:
 { "ids": ["<auth id>"],
   "session": { "nonce": "<b64url 16 bytes>",
                "features": ["blob/1", "call/2", "ice-servers/1", "push/1", "unifiedpush/1",
-                            "apns/1", "prekey/1", "slot/1", "pay/1", "wakelog/1"],
+                            "apns/1", "prekey/1", "slot/1", "pay/1", "wakelog/1", "close/1"],
                "min_client": <u32>, "recommended_client": <u32>, "latest_client": <u32>,
                "vapid": "<public key, with unifiedpush/1>",
                "pay": { "enforce": <bool>, "epoch": "YYYY-MM", "next_from": "YYYY-MM-DD" } } }
@@ -817,6 +827,7 @@ absent. It is a statement by the server about this socket; peers negotiate nothi
 | `slot/1` | one-time and open slots (5.7) | main, mailbox |
 | `pay/1` | `fund` (5.10) | main, mailbox |
 | `wakelog/1` | wake-log registration (5.11) | mailbox only |
+| `close/1` | `did-close` (5.15) | main, mailbox |
 
 A whistle session lists `blob/1` at most.
 
@@ -865,6 +876,8 @@ Other rules:
 - An account holds at most 5000 bindings.
 - Whistle and mailbox accounts cannot advertise. Their DID is bound to itself at AUTH.
 
+An advertise of a closed DID (5.15), live or standing, is answered `gone`.
+
 ### 5.5 Control frames, ACK and NACK
 
 A control frame is a direct frame from the socket's account DID whose body carries
@@ -893,7 +906,7 @@ NACK code it does not know as `unavailable`.
 | `forbidden` | not allowed for this account class, listener or owner |
 | `too_large` | over a size limit |
 | `rate_limited` | a quota is spent, or the recipient queue is full; carries `retry_after_s` |
-| `gone` | the DID, slot or blob does not exist (any more) |
+| `gone` | the DID, slot or blob does not exist (any more). On a forward to a closed DID (5.15) the NACK also has `"closed": true` |
 | `not_callable` | call relay refused (10.2). One code for every reason |
 | `unavailable` | transient server fault; carries `retry_after_s` |
 | `update_required` | the client build is below `min_client` (5.13) |
@@ -1180,7 +1193,77 @@ closing them in the same pass would tie them to the main account. Blobs, payment
 counters are not touched either. They lapse (whitepaper, section 4.9).
 
 The mediator logs no DID, queue or id for this frame, and keeps no record that an account was
-deleted. Contacts get no notice: a forward to a deleted DID is answered `gone` (5.6).
+deleted; the one record of a closed DID is that of 5.15, which only a closing makes. Contacts
+get no notice: a forward to a deleted DID is answered `gone` (5.6).
+
+### 5.15 Closing a DID
+
+A **closing** is a DID's own statement that it is closed for ever. The DID's `#key-1` signs it:
+
+```
+blob = "NYXC" || 0x01 || u16 len || DID || sig[64]
+sig  = Ed25519(DID #key-1, "nyx-close/v1" || 0x00 || every byte before sig)
+```
+
+Integers are big-endian. The signature is checked as a strict Ed25519 signature under the key
+the DID itself carries, so a verifier needs no stored state. A blob is refused when it is
+truncated, has bytes left over, does not start with `NYXC` and the format byte `0x01`, or holds
+anything but a well-formed `did:peer:2` of at most 1000 bytes without a fragment. A closing has
+no expiry and no counter, and nothing takes it back. Whoever holds it can close that one DID
+and do nothing else. Test vectors: `closing_kat.json` in navia
+(`rust/navia-core/tests/fixtures`).
+
+`navia/1.0/did-close` hands closings to the mediator. It is a control frame (5.5) from the
+socket's account DID, served to a main account and to a mailbox on either listener (`close/1`).
+A socket of another class gets the ACK of an unserved type and nothing is closed.
+
+```json
+{ "id": "<uuid>", "type": "https://didcomm.org/navia/1.0/did-close",
+  "from": "<account DID>", "to": ["<mediator DID>"],
+  "body": { "session": "<nonce>", "closings": ["<b64url blob>", …] } }
+```
+
+The body is exact: `session` is the nonce of 5.3 and `closings` holds 1 to 64 strings. The
+closed DIDs need not have anything to do with the socket's account: the signature is the whole
+authority. The answer gives one result for each closing, in order:
+
+```json
+{ "type": "navia/1.0/did-closed",
+  "body": { "request_id": "<id>", "results": ["ok", "invalid", "later"], "retry_after_s": 1800 } }
+```
+
+| Result | Meaning |
+|---|---|
+| `ok` | the DID is closed; says nothing about whether it was bound |
+| `invalid` | the entry is not a closing, or names an organisation's opener DID: nothing was done |
+| `later` | there is no room for its record now: nothing was done; present it again after `retry_after_s` |
+
+`retry_after_s` is in the body when a result is `later`. A store fault is `unavailable` with
+`retry_after_s` for the whole frame; closing is idempotent, and the client sends the frame
+again under a new id. An account may send 200 frames an hour (`rate_limited` beyond that).
+
+A DID that is closed already is `ok` again without counting against any limit but that of the
+frames. A client keeps its closings and may present them again later, on a slow timer, which
+closes a DID again if the mediator's store was restored from before its record.
+
+The records stay for ever, so new ones are limited, per hour: 2 000 from one account; of DIDs
+the mediator holds nothing for, 500 from one IPv4 address or IPv6 /64, 2 000 from one IPv6 /48,
+and 2 000 from the whole onion listener; and from 250 000 records on, none of such a DID is
+taken. A DID the mediator holds something for is held to the account's limit alone.
+
+For every closed DID the mediator first writes a record that it keeps for ever: a hash of the
+DID and the signature. No account and no time is written in it, though records made together lie
+together in the store. Then it removes what it holds for the DID: the binding; when the DID is
+an account, what the `last` page of 5.14 removes; when it is a mailbox, what `mailbox-close`
+removes. It ends the DID's socket; a socket the DID holds on another instance of the mediator
+is closed with 4002 at its next ping. From then on:
+
+| Request that names the closed DID | Answer |
+|---|---|
+| AUTH as it | the `closed` frame with the closing, then close 4002 (5.2) |
+| an advertise of it, from any account | `gone` |
+| a forward to it | `gone` with `"closed": true` |
+| a call relay to it | `not_callable` |
 
 ## 6. Contact establishment
 
@@ -1501,6 +1584,8 @@ inner `body` string unless noted. `?` marks an optional member.
 | `navia/1.0/fund`, `funded` | control | 5.10 | |
 | `navia/1.0/mailbox-close` | control | `{"session"}` | 5.12 |
 | `navia/1.0/account-close` | control | `{"session", "dids", "last"}` | 5.14 |
+| `navia/1.0/did-close`, `did-closed` | control | `{"session", "closings"}`; `{"request_id", "results"}` | 5.15 |
+| `navia/1.0/closed` | plaintext, from the mediator | `closing` | 5.2, 5.15 |
 | `navia/1.0/wake-subscribe` | plaintext, on the wake stream | 5.11 | |
 | `navia/1.0/blob-upload`, `blob-upload-grant`, `blob-download`, `blob-download-grant`, `blob-delete`, `blob-deleted` | control | 9.3 | |
 | `navia/1.0/call-relay` | control | `{"session", "next", "auth", "ttl_s", "wake"?, "json"}` | 10.2 |
@@ -1701,6 +1786,32 @@ sending to the removed device until it gets the new list. The quiet `devices` ro
 behind the main device's own receipts, which closes the gap at that contact's next message. It sends `sync unlink` to the device (7.7), which closes its own accounts (5.14) and wipes
 its data. Removal stops new messages to the device. It cannot erase what the device already holds.
 
+**Closings of a linked device.** A linked device signs the closing (5.15) of every DID it mints
+and gives it to the main device: for a device DID in the member `close` of its `device-keys` item,
+for its account DID and its link DID in a `closings` item (7.7). The main device checks each
+closing against the DID it was given for, keeps it in its encrypted database and never exports
+it, neither in a backup nor in the link snapshot. A device that has given one closing gives one
+with every DID: the main device refuses keys of it without a valid `close` and lists no such
+DID. When the main device holds no closing for a DID of a linked device, it asks with
+`closings-want`, at most once a day.
+
+Removing a device also presents its closings to the mediator (`did-close`, 5.15), each **only on
+the socket that already forwards to that DID**. Below the Maximum level that is the main
+account's socket, with the account DID of the removed device last. At the Maximum level a device
+DID is a mailbox (2.4): its closing goes on that chat's own mailbox link, never on the main
+socket, only when the user chose to cut the device off at once, and the chats are taken one at a
+time, 30 to 90 seconds apart, so that the mediator does not learn from one event that they are
+one person's. A closing stays owed until it is answered `ok`.
+
+A removed device that connects afterwards gets `closed` (5.2). When the closing is its own, it
+wipes its data as for `unlink`. The mediator cannot make it wipe otherwise: only the main device
+was ever given that signature.
+
+**A closed device of a contact.** A `gone` with `closed` for a device DID of a peer says that the
+device was cut off. The sender stops using it: it is sent nothing and its frames and call signals
+are dropped. This lasts until a list of that root is applied. The DID is not retired by it, so
+that list is not refused for naming it.
+
 **Link code.** A device that wants to join shows this JSON as a QR code:
 
 ```json
@@ -1740,7 +1851,9 @@ in a durable per-device outbox. Items leave behind a user frame or at connect. F
 | `conv` | any | `conv`, `rev`, … | mute, pin, archive, block, nickname. The highest `rev` wins. On a mute or block each device re-advertises its own device DID |
 | `local-delete` | any | `conv`, `ids` | delete for me |
 | `settings` | any | `rev`, … | profile, privacy level, defaults. Only the device where the change was made owes `profile` to peers. A device never runs below the account's level |
-| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`; `lists` | a new conversation or group and the keys and lists of linking (below) |
+| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`, `close`; `lists` | a new conversation or group and the keys and lists of linking (below). `close` is the b64url closing of `did` (7.6) |
+| `closings-want` | main | none | asks a linked device for its closings |
+| `closings` | linked, to main | `account`, `link`, `rows` | the b64url closings (7.6) of the device's account DID, of its link DID of this pair and, in `rows`, of at most 64 of its device DIDs. A device with more sends more items. The answer to `closings-want` covers every DID it has. At the Maximum level an item that names a mailbox is filled with a member `pad` (a string of `0`) until its JSON is 32,768 bytes long |
 | `snapshot` | main | `id`, `seq`, `last`, `data` | a chunk of at most 32 KiB of the link archive. The data crosses three base64 layers (`data`, the inner message, the sealed frame), about 2.4 times in all: 32 KiB becomes about 78 KB, while 64 KiB (about 155 KB, more after padding to a size class and the forward wrapper) would sit too close to the 262,144-byte onion limit |
 | `ask`, `answer` | `ask`: linked, to main; `answer`: main | `id`, `op`, `args`; `id`, `ok`, `result` | a linked device asks the main device to do what needs a root. `op` is `show-code` (`args {}`, `result {"code"}`), `take-code` (`args {"code"}`, `result {"conv"}`), `create-group` (`args {"name", "members": [<contact DID>], "at"?}`, `result {"group_id"}`), `invite-group` (`args {"group_id", "members": [<contact DID>], "at"}`, `result {}`) or `accept-group` (`args {"group_id"}`, `result {}`). A `<contact DID>` is the contact's DID in our chat with them, `members` holds at most 100, and one that cannot be invited is skipped. `at` is the time of the request in milliseconds: the main device refuses with `stale` when it is more than 10 minutes from its own clock, since a request can wait hours for it. A `create-group` without `at` comes from an older app and is served. At the Maximum level the main device invites nobody for a linked device, because the request on the link pair and the invite on the contact's mailbox right after it would tie the two for the mediator: `invite-group` is refused with `main-only`, `create-group` makes the group without members. On failure `ok` is false and `result` is `{"error"}`. The `code` of `take-code` is a word code, or the text of a contact's QR code or invite link; the main device tells them apart by format (the text of a QR code is JSON, a link is an invite link, anything else is read as words). For a QR code or link the main device checks it as it would one it scanned itself, looks for a chat with its owner, mints the receive DID, writes the PENDING conversation (named as the code names the contact), sends AUTH and the INVITE and answers `{"conv"}`, the id of that conversation. It asks nobody to name the contact, and a chat made this way cannot be verified in person. Besides `failed`, the error of such a `take-code` can be `invalid` (not a contact code) or `known` (a chat with its owner exists; nothing is sent). The new conversation reaches every other linked device in a `contact` item, as for `take-code` |
 | `tokens`, `ring` | main | `epoch`, `tokens`; `callee`, `token` | the main device gives its payment tokens (13) and call ring tokens (10.1) to linked devices |
@@ -1760,8 +1873,8 @@ counters. A receiver that already has a conversation with that id skips the row;
 others whole or not at all, and drops a row whose records are not exactly these.
 
 **Who may send what.** Only the main device sends `lists`, `snapshot`, `tokens`, `ring`, `answer`,
-`recv`, `unlink` and `account-delete`. Only a linked device sends `device-keys` and `ask`, and only
-to the main device. A `settings` item can never lower `level` below the account's. A receiver drops
+`recv`, `unlink`, `account-delete` and `closings-want`. Only a linked device sends `device-keys`,
+`closings` and `ask`, and only to the main device. A `settings` item can never lower `level` below the account's. A receiver drops
 any item from a device that may not send it. navia core does not parse sync items, so the apps
 enforce this. In `device-keys`, `root` is the root the device is named under and `did` is the
 device's own DID for that root; each bundle's `owner` is its owner DID.
@@ -2545,3 +2658,6 @@ Version identifiers that appear on the wire or in key derivation:
 | Token acceptance / mark lapse / spent token lapse | from 7 days before the epoch / 2 days after the next epoch / 2 days after the epoch |
 | Issuer records | deleted 12 months after the paid-through date |
 | Account close: DIDs per page / frames an hour | 64 / 200 |
+| Closings: per frame / frames an hour | 64 / 200 |
+| New closing records an hour: per account / per address / per /48 / onion listener | 2 000 / 500 / 2 000 / 2 000 |
+| Closing records from which none of an unknown DID is taken | 250 000 |

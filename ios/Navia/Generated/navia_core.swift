@@ -1374,6 +1374,37 @@ public protocol DidComInterfaceProtocol : AnyObject {
     func signDeviceList(rootDid: String, version: UInt32, devices: [LinkedDevice]) async throws  -> Data
     
     /**
+     * Signs the closing of `did` with the DID's own Ed25519 key (`#key-1`).
+     *
+     * A closing says that `did` is closed for ever, and a mediator that is handed one refuses
+     * the DID from then on. It does not expire and cannot be taken back, so keep it as you keep
+     * a key: whoever holds it can close that one DID, and nothing else. The blob is `"NYXC" ||
+     * 0x01 || u16 len || DID || sig[64]`, and the signature is `Ed25519(#key-1, "nyx-close/v1"
+     * || 0x00 || every byte before it)`. The same DID gives the same blob every time.
+     *
+     * # Arguments
+     *
+     * * `did` - The DID to close, a `did:peer:2` whose keys are in storage.
+     *
+     * # Returns
+     *
+     * The blob.
+     *
+     * # Errors
+     *
+     * Returns `DidCommError::ValidationError` if `did` is not a well-formed `did:peer:2` or has
+     * a `#fragment`.
+     *
+     * Returns `DidCommError::GeneralError` if the store was never opened (`"Not initialized"`).
+     *
+     * Returns `DidCommError::DatabaseError` if the store cannot be read.
+     *
+     * Returns `DidCommError::PackingError` if the `#key-1` secret of `did` is not in storage or
+     * is not an Ed25519 key.
+     */
+    func signDidClosing(did: String) async throws  -> Data
+    
+    /**
      * Unpacks (decrypts) a DIDComm frame and returns its message, only when the sender is proven.
      *
      * The frame is whatever the mediator delivered: the attachment of a forward sealed by
@@ -1546,6 +1577,32 @@ public protocol DidComInterfaceProtocol : AnyObject {
      * authentication key.
      */
     func verifyDeviceList(blob: Data, expectedRoot: String) async throws  -> VerifiedDeviceList
+    
+    /**
+     * Checks a closing against the key of the DID it names and returns that DID.
+     *
+     * The key is read from the resolved DID document (a `did:peer:2` carries it, so nothing
+     * leaves the device). Nothing is stored, and whose DID it is stays the caller's check.
+     *
+     * # Arguments
+     *
+     * * `blob` - The closing.
+     *
+     * # Returns
+     *
+     * The DID that the closing closes.
+     *
+     * # Errors
+     *
+     * Returns `DidCommError::ValidationError` if the blob is truncated, has bytes left over,
+     * holds a DID that is not a well-formed `did:peer:2`, or a signature that does not verify.
+     *
+     * Returns `DidCommError::GeneralError` if the DID resolver cannot start.
+     *
+     * Returns `DidCommError::PackingError` if the DID cannot be resolved or has no Ed25519
+     * authentication key.
+     */
+    func verifyDidClosing(blob: Data) async throws  -> String
     
 }
 
@@ -2698,6 +2755,52 @@ open func signDeviceList(rootDid: String, version: UInt32, devices: [LinkedDevic
 }
     
     /**
+     * Signs the closing of `did` with the DID's own Ed25519 key (`#key-1`).
+     *
+     * A closing says that `did` is closed for ever, and a mediator that is handed one refuses
+     * the DID from then on. It does not expire and cannot be taken back, so keep it as you keep
+     * a key: whoever holds it can close that one DID, and nothing else. The blob is `"NYXC" ||
+     * 0x01 || u16 len || DID || sig[64]`, and the signature is `Ed25519(#key-1, "nyx-close/v1"
+     * || 0x00 || every byte before it)`. The same DID gives the same blob every time.
+     *
+     * # Arguments
+     *
+     * * `did` - The DID to close, a `did:peer:2` whose keys are in storage.
+     *
+     * # Returns
+     *
+     * The blob.
+     *
+     * # Errors
+     *
+     * Returns `DidCommError::ValidationError` if `did` is not a well-formed `did:peer:2` or has
+     * a `#fragment`.
+     *
+     * Returns `DidCommError::GeneralError` if the store was never opened (`"Not initialized"`).
+     *
+     * Returns `DidCommError::DatabaseError` if the store cannot be read.
+     *
+     * Returns `DidCommError::PackingError` if the `#key-1` secret of `did` is not in storage or
+     * is not an Ed25519 key.
+     */
+open func signDidClosing(did: String)async throws  -> Data {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_navia_core_fn_method_didcominterface_sign_did_closing(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(did)
+                )
+            },
+            pollFunc: ffi_navia_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_navia_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_navia_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeDidCommError.lift
+        )
+}
+    
+    /**
      * Unpacks (decrypts) a DIDComm frame and returns its message, only when the sender is proven.
      *
      * The frame is whatever the mediator delivered: the attachment of a forward sealed by
@@ -2912,6 +3015,47 @@ open func verifyDeviceList(blob: Data, expectedRoot: String)async throws  -> Ver
             completeFunc: ffi_navia_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_navia_core_rust_future_free_rust_buffer,
             liftFunc: FfiConverterTypeVerifiedDeviceList.lift,
+            errorHandler: FfiConverterTypeDidCommError.lift
+        )
+}
+    
+    /**
+     * Checks a closing against the key of the DID it names and returns that DID.
+     *
+     * The key is read from the resolved DID document (a `did:peer:2` carries it, so nothing
+     * leaves the device). Nothing is stored, and whose DID it is stays the caller's check.
+     *
+     * # Arguments
+     *
+     * * `blob` - The closing.
+     *
+     * # Returns
+     *
+     * The DID that the closing closes.
+     *
+     * # Errors
+     *
+     * Returns `DidCommError::ValidationError` if the blob is truncated, has bytes left over,
+     * holds a DID that is not a well-formed `did:peer:2`, or a signature that does not verify.
+     *
+     * Returns `DidCommError::GeneralError` if the DID resolver cannot start.
+     *
+     * Returns `DidCommError::PackingError` if the DID cannot be resolved or has no Ed25519
+     * authentication key.
+     */
+open func verifyDidClosing(blob: Data)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_navia_core_fn_method_didcominterface_verify_did_closing(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(blob)
+                )
+            },
+            pollFunc: ffi_navia_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_navia_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_navia_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeDidCommError.lift
         )
 }
@@ -7874,6 +8018,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_navia_core_checksum_method_didcominterface_sign_device_list() != 31916) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_navia_core_checksum_method_didcominterface_sign_did_closing() != 22758) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_navia_core_checksum_method_didcominterface_unpack() != 8857) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7881,6 +8028,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_navia_core_checksum_method_didcominterface_verify_device_list() != 13140) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_navia_core_checksum_method_didcominterface_verify_did_closing() != 54787) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_navia_core_checksum_method_ratchetengine_accept_inbound() != 48069) {

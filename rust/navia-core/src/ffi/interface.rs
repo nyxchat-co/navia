@@ -6,6 +6,7 @@
 use crate::core::call_token::{
     derive_token, first_key_agreement_key, verifier_of, x25519_secret, CallTokenError,
 };
+use crate::core::closing::{self, ClosingError};
 use crate::core::constants::MAX_FRAME_SIZE;
 use crate::core::devices::{self as device_list, DeviceList};
 use crate::core::didcomm::handler::{map_unpacking_error, message_to_didcomm, DidcommMessaging};
@@ -426,6 +427,39 @@ const ARGON2_M_KIB_RANGE: std::ops::RangeInclusive<u32> = 65_536..=262_144;
 const ARGON2_T_RANGE: std::ops::RangeInclusive<u32> = 3..=10;
 /// Lane-count bounds `derive_key_argon2id` accepts.
 const ARGON2_P_RANGE: std::ops::RangeInclusive<u32> = 1..=4;
+
+/// The Ed25519 key that `did` signs with, read from its resolved document. `what` names the DID
+/// in the error; the DID itself is not in it.
+async fn signing_key(did: &str, what: &str) -> Result<[u8; 32], DidCommError> {
+    let client = DIDCacheClient::new(DIDCacheConfigBuilder::default().build())
+        .await
+        .map_err(|e| DidCommError::GeneralError {
+            message: e.to_string(),
+        })?;
+    let doc = AskarDIDResolver::new(client)
+        .resolve(did)
+        .await
+        .map_err(|e| DidCommError::PackingError {
+            message: format!("{what} cannot be resolved: {:?}", e.kind()),
+        })?
+        .ok_or_else(|| DidCommError::PackingError {
+            message: format!("{what} cannot be resolved"),
+        })?;
+    device_list::first_authentication_key(&doc).map_err(map_device_list_error)
+}
+
+/// A DID with no usable key is `PackingError`, like the keys of a device list, and everything
+/// about the closing itself is `ValidationError`.
+fn map_closing_error(err: ClosingError) -> DidCommError {
+    match err {
+        ClosingError::BadKey => DidCommError::PackingError {
+            message: err.to_string(),
+        },
+        _ => DidCommError::ValidationError {
+            message: err.to_string(),
+        },
+    }
+}
 
 /// Derives a 32-byte key from a passphrase with Argon2id (version 0x13).
 ///
@@ -1092,22 +1126,7 @@ impl DidComInterface {
         Self::check_peer_did(&root_did)?;
 
         self.run(async move {
-            let client = DIDCacheClient::new(DIDCacheConfigBuilder::default().build())
-                .await
-                .map_err(|e| DidCommError::GeneralError {
-                    message: e.to_string(),
-                })?;
-            let doc = AskarDIDResolver::new(client)
-                .resolve(&root_did)
-                .await
-                .map_err(|e| DidCommError::PackingError {
-                    message: format!("Root DID cannot be resolved: {:?}", e.kind()),
-                })?
-                .ok_or_else(|| DidCommError::PackingError {
-                    message: "Root DID cannot be resolved".to_string(),
-                })?;
-            let root_key =
-                device_list::first_authentication_key(&doc).map_err(map_device_list_error)?;
+            let root_key = signing_key(&root_did, "Root DID").await?;
             let list = device_list::verify(&blob, &root_key).map_err(map_device_list_error)?;
             Ok(VerifiedDeviceList {
                 version: list.version,
@@ -1115,6 +1134,84 @@ impl DidComInterface {
                 devices: list.devices.into_iter().map(LinkedDevice::from).collect(),
                 tag: device_list::tag_b64url(&blob),
             })
+        })
+        .await
+    }
+
+    /// Signs the closing of `did` with the DID's own Ed25519 key (`#key-1`).
+    ///
+    /// A closing says that `did` is closed for ever, and a mediator that is handed one refuses
+    /// the DID from then on. It does not expire and cannot be taken back, so keep it as you keep
+    /// a key: whoever holds it can close that one DID, and nothing else. The blob is `"NYXC" ||
+    /// 0x01 || u16 len || DID || sig[64]`, and the signature is `Ed25519(#key-1, "nyx-close/v1"
+    /// || 0x00 || every byte before it)`. The same DID gives the same blob every time.
+    ///
+    /// # Arguments
+    ///
+    /// * `did` - The DID to close, a `did:peer:2` whose keys are in storage.
+    ///
+    /// # Returns
+    ///
+    /// The blob.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DidCommError::ValidationError` if `did` is not a well-formed `did:peer:2` or has
+    /// a `#fragment`.
+    ///
+    /// Returns `DidCommError::GeneralError` if the store was never opened (`"Not initialized"`).
+    ///
+    /// Returns `DidCommError::DatabaseError` if the store cannot be read.
+    ///
+    /// Returns `DidCommError::PackingError` if the `#key-1` secret of `did` is not in storage or
+    /// is not an Ed25519 key.
+    pub async fn sign_did_closing(&self, did: String) -> Result<Vec<u8>, DidCommError> {
+        closing::check_did(&did).map_err(map_closing_error)?;
+        let messaging = self.get_messaging()?;
+
+        self.run(async move {
+            let secret = AskarSecretsResolver::new(messaging.db.clone())
+                .get_secret(&format!("{did}#key-1"))
+                .await
+                .map_err(Self::map_db_error)?
+                .ok_or_else(|| DidCommError::PackingError {
+                    message: "Signing key of the DID not found in storage".to_string(),
+                })?;
+            let key = device_list::ed25519_secret(&secret).map_err(map_device_list_error)?;
+            drop(secret);
+            closing::sign(&did, &key).map_err(map_closing_error)
+        })
+        .await
+    }
+
+    /// Checks a closing against the key of the DID it names and returns that DID.
+    ///
+    /// The key is read from the resolved DID document (a `did:peer:2` carries it, so nothing
+    /// leaves the device). Nothing is stored, and whose DID it is stays the caller's check.
+    ///
+    /// # Arguments
+    ///
+    /// * `blob` - The closing.
+    ///
+    /// # Returns
+    ///
+    /// The DID that the closing closes.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DidCommError::ValidationError` if the blob is truncated, has bytes left over,
+    /// holds a DID that is not a well-formed `did:peer:2`, or a signature that does not verify.
+    ///
+    /// Returns `DidCommError::GeneralError` if the DID resolver cannot start.
+    ///
+    /// Returns `DidCommError::PackingError` if the DID cannot be resolved or has no Ed25519
+    /// authentication key.
+    pub async fn verify_did_closing(&self, blob: Vec<u8>) -> Result<String, DidCommError> {
+        let did = closing::did_of(&blob).map_err(map_closing_error)?;
+
+        self.run(async move {
+            let key = signing_key(&did, "DID").await?;
+            closing::verify(&blob, &key).map_err(map_closing_error)
         })
         .await
     }
