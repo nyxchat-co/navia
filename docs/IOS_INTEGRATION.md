@@ -1,6 +1,6 @@
 # iOS integration
 
-How to put Navia 6.8.0 in a Swift app: the XCFramework and SwiftPM first, then the calls. For the
+How to put Navia 6.9.0 in a Swift app: the XCFramework and SwiftPM first, then the calls. For the
 calls themselves see the [API guide](API.md); for what each error means see
 [Error handling](ERROR_HANDLING.md).
 
@@ -134,7 +134,7 @@ or `--local <checkout>` and refuses a build that differs from its lock unless
 `--update-lock` is given.
 
 ```bash
-V=6.8.0
+V=6.9.0
 B=https://github.com/nyxchat-co/navia/releases/download/v$V
 curl -fsSLO $B/navia_coreFFI.xcframework-$V.zip
 curl -fsSLO $B/navia_coreFFI.xcframework-$V.zip.checksum

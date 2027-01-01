@@ -5,6 +5,7 @@
 //! to be tested and used independently of the FFI layer.
 
 pub mod call_token;
+pub mod closing;
 pub mod constants;
 pub mod devices;
 pub mod didcomm;

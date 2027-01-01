@@ -5036,7 +5036,7 @@ dependencies = [
 
 [[package]]
 name = "navia-core"
-version = "6.8.0"
+version = "6.9.0"
 dependencies = [
  "affinidi-did-resolver-cache-sdk",
  "argon2",
@@ -5074,7 +5074,7 @@ dependencies = [
 
 [[package]]
 name = "navia-diag"
-version = "6.8.0"
+version = "6.9.0"
 dependencies = [
  "age",
  "base64 0.22.1",

@@ -60,10 +60,10 @@ Add to your app's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.nyx:navia:6.8.0@aar")
+    implementation("com.nyx:navia:6.9.0@aar")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     // Snowflake and webtunnel bridges only (go-pt, a separate gomobile AAR):
-    implementation("com.nyx:navia-pt:6.8.0@aar")
+    implementation("com.nyx:navia-pt:6.9.0@aar")
 }
 ```
 

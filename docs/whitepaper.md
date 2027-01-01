@@ -1,6 +1,6 @@
 # Nyx Security Whitepaper
 
-Version of 12 December 2026. It describes navia 6.8.0, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
+Version of 12 December 2026. It describes navia 6.9.0, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0, closed addresses as of 1.27.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
 
 This paper says how Nyx protects messages, what its servers can see, and where the protection stops. It is written for readers who want to check the claims against the code. Every statement was taken from the source. Where a statement is about a server whose source is not published, the paper says so.
 
@@ -261,6 +261,7 @@ Do not read this paper as claiming that the mediator cannot learn the contact gr
 | Push registration: push token or endpoint and a device push key, both sealed; the DID and the token are indexed only as keyed HMACs | Until replaced; purged after 90 days without refresh |
 | Per-DID attributes: wake types and "callable" in clear, the DID's class sealed, a call verifier | Purged after 90 days without refresh |
 | The highest device epoch per account | 90 days after the last authentication |
+| A closed DID: a hash of it and its signed closing, with no account and no time | For ever, so that the DID cannot be used again |
 | Rate-limit and byte-budget counters of an account, named by a keyed hash under a key held in memory | Up to 26 hours. Counters of wakes: 48 hours |
 | Address-quota counters, named by a hash of the client address under a key held in memory | Up to 26 hours |
 | The ML-KEM public key of a pending invite, named by a keyed hash of its DID | 26 hours |
@@ -328,7 +329,7 @@ The app deletes an account from Settings, after a confirmation and the PIN. It s
 - Backups of the mediator's database, 7 days. The token issuer's records, 12 months after the paid-through date (section 11.3).
 - A subscription. It is cancelled in the store.
 
-**Not recorded:** no log line, no tombstone and no counter says that an account was deleted. Contacts are not told. A forward to a deleted DID is answered `gone`, as for a contact who deleted a chat, and messages already sent stay on contacts' phones.
+**Not recorded:** no log line, no tombstone and no counter says that an account was deleted. The only thing the mediator keeps about a closed address is the record of section 15.5, which deleting an account does not make. Contacts are not told. A forward to a deleted DID is answered `gone`, as for a contact who deleted a chat, and messages already sent stay on contacts' phones.
 
 ## 5. Contact setup
 
@@ -711,7 +712,7 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 
 **Not built or not yet verified**
 
-22. No desktop app. Linked devices (section 15) exist in the protocol and in navia 6.8.0; the apps that use them come after.
+22. No desktop app. Linked devices (section 15) exist in the protocol and in navia 6.9.0; the apps that use them come after.
 23. Push to iOS is not enabled in production, and nothing has been verified on iOS hardware.
 24. Store purchases have not been run against a real store, and payment enforcement starts at launch.
 25. Whistles over Tor have not been exercised on a public network end to end.
@@ -796,7 +797,11 @@ A mediator that is malicious while it runs can pair your devices by timing: one 
 
 ### 15.5 Removing a device, and limits
 
-Removing a device is quiet: the main device signs a new list without it, and contacts get it behind your next message and behind the main device's own receipts. A contact you never write to keeps sending to the removed device until it gets the new list. The removed device is told to close its accounts and wipe itself. Removal stops new messages to the device. It cannot erase what that device already holds, and a stolen device that never connects again keeps what it had until its address bindings lapse after 90 days.
+Removing a device is quiet: the main device signs a new list without it, and contacts get it behind your next message and behind the main device's own receipts. A contact you never write to keeps sending to the removed device until it gets the new list, unless the device is cut off as below. The removed device is told to close its accounts and wipe itself.
+
+The main device can also cut the removed device off at the mediator. When a linked device creates an address, it signs one statement with that address's own key, "this address is closed for ever", and gives it to the main device. The statement lets its holder close that address and do nothing else. On removal the main device presents these statements, each only over a connection that already sends to that address. The mediator closes the address, deletes what waits for it, refuses it from then on, and keeps a hash of it with the statement: no account, no time, nothing that links one closed address to another. At the Maximum level this happens only if you ask for it, because closing several chats' addresses lets the mediator infer that those chats are one person's.
+
+Removal stops new messages to the device. It cannot erase what that device already holds. The addresses of a device that was not cut off and never connects again lapse after 90 days.
 
 - If the main device is lost with no backup, linked devices keep working with every existing contact but can no longer link, remove or add. The app says so.
 - A linked device chats and calls with existing contacts alone, but a new contact or group needs the main device online.

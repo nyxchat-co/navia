@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 6.9.0
+
+### Added
+- The closing of a DID: `sign_did_closing(did)` signs, with the DID's own `#key-1`, that the DID is closed for ever, and
+  `verify_did_closing(blob)` checks it and returns the DID (`docs/protocol.md`, 5.15). A mediator that is handed one
+  closes the DID. Test vectors: `closing_kat.json`, and the closing members of `sync_v1.json` (`close` in
+  `device-keys`, the items `closings-want` and `closings`).
+
 ## 6.8.0
 
 ### Changed

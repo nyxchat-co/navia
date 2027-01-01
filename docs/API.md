@@ -1,6 +1,6 @@
 # Navia API guide
 
-Navia 6.8.0 gives a Kotlin or Swift app three things through UniFFI: an encrypted store and DIDComm
+Navia 6.9.0 gives a Kotlin or Swift app three things through UniFFI: an encrypted store and DIDComm
 v2 messaging (`DidComInterface`), pairwise ratchet sessions (`RatchetEngine`), payment tokens, and a
 few free functions. This page is the short tour. Every export has full rustdoc (arguments, errors, edge
 cases) in `rust/navia-core/src/ffi/`; run `cargo doc --no-deps --open` in `rust/` to read it.
@@ -57,6 +57,8 @@ try await navia.open(path: dbPath, seed: seed)
 | `signDeviceList(rootDid, version, devices)` | Signs the list of linked devices of `rootDid` with its own `#key-1` key (main device only). `devices` is a list of `LinkedDevice(did, ik)`, at most four. Returns the blob. |
 | `verifyDeviceList(blob)` | Checks a list against the key of the root DID it names. Returns a `VerifiedDeviceList(version, rootDid, devices, tag)`. Pinning, the version check and the retired set stay with the app. |
 | `deviceListTag(blob)` | The 8-byte tag of a list, the `dl` of an inner message. A free function, no store needed. |
+| `signDidClosing(did)` | Signs the closing of `did` with its own `#key-1` key: a statement that the DID is closed for ever, for the mediator (protocol 5.15). Returns the blob. It cannot be taken back, so keep it like a key. |
+| `verifyDidClosing(blob)` | Checks a closing against the key of the DID it names and returns that DID. Whose DID it is stays with the app. |
 | `unpack(msg)` | Opens a frame. Returns an `UnpackedMessage` only when the sender is proven and the time fields are current. |
 | `insert`, `get`, `update`, `remove` | Entries in the encrypted store, by category and name. |
 | `insertBatch`, `getBatch` | The same for many entries at once. |

@@ -163,7 +163,8 @@
               "caps": 0,
               "owner": "did:peer:2.Vz6Mkqobig42fapuMKsJpkqbGYmTM3LH1vcX9bmw6FG4JQRxF.Ez6LStQQC8hoMhT1ewrxDgRy45MMrsWXa8N5czQTFvfxhtkLF.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19"
             }
-          ]
+          ],
+          "close": "TllYQwEA1GRpZDpwZWVyOjIuVno2TWt1ZU5jY0U2c0FkTUV3UXVIaThwYmVIZUVhSFVBNFROdWFnTTFFY3RpRXlCZy5FejZMU21XNlRrTk13bnhYbjlRM3NCc1NWbzVLejNrQk1hemVLellRQ2lKSzkzajhwLlNleUowSWpvaVpHMGlMQ0p6SWpwN0luVnlhU0k2SW1oMGRIQnpPaTh2YldWa2FXRjBiM0l1WlhoaGJYQnNaU0lzSW1FaU9sc2laR2xrWTI5dGJTOTJNaUpkTENKeUlqcGJYWDE5tl1pkrEt-zruSACu8jPQ0-EX5rMCgQUug9V00kTunDuqJyXoNBg9H_VKvXk3pU2LttdNzytvWqIaXl8rA6M6Cw"
         },
         {
           "t": "lists",
@@ -210,6 +211,17 @@
           "t": "ring",
           "callee": "did:peer:2.Vz6MkueNccE6sAdMEwQuHi8pbeHeEaHUA4TNuagM1EctiEyBg.Ez6LSmW6TkNMwnxXn9Q3sBsSVo5Kz3kBMazeKzYQCiJK93j8p.SeyJ0IjoiZG0iLCJzIjp7InVyaSI6Imh0dHBzOi8vbWVkaWF0b3IuZXhhbXBsZSIsImEiOlsiZGlkY29tbS92MiJdLCJyIjpbXX19",
           "token": "dB0Z2rNksomqd-4DJPlaUZWOLHsu-X4w2x8OTAha55U"
+        },
+        {
+          "t": "closings-want"
+        },
+        {
+          "t": "closings",
+          "account": "TllYQwEA1GRpZDpwZWVyOjIuVno2TWtnQWJOUnZWc21QdVZXVXFoTkVoZkpnSzR2UjRndEw5NnhwdWl4a2R5aUNESy5FejZMU283akxHOHZvblB0b0F4Vm5USlF1cTNXRXZ5SGZDNFpUVERMS3VxQWk1YWM5LlNleUowSWpvaVpHMGlMQ0p6SWpwN0luVnlhU0k2SW1oMGRIQnpPaTh2YldWa2FXRjBiM0l1WlhoaGJYQnNaU0lzSW1FaU9sc2laR2xrWTI5dGJTOTJNaUpkTENKeUlqcGJYWDE5jw6MkdNHTciV65v1n5JsBXmp11e-N1QeRm8Zchgy3S-5UrmdqMb9nekjG8Be_b5E94snpr46fGz7QwiLsgVUBA",
+          "link": "TllYQwEA1GRpZDpwZWVyOjIuVno2TWtrYXJzaDR6WlFtM01hWGl5UW90ZUIxUGpiNmhxbUUydDdOZkZ0bmtuQ2MzeC5FejZMU2UzTVR2ZHJxYnJZcmhwZndlcWJ2TG0xQTM4dWJvWXFIc3Q0UDlvbURFVjRDLlNleUowSWpvaVpHMGlMQ0p6SWpwN0luVnlhU0k2SW1oMGRIQnpPaTh2YldWa2FXRjBiM0l1WlhoaGJYQnNaU0lzSW1FaU9sc2laR2xrWTI5dGJTOTJNaUpkTENKeUlqcGJYWDE5DQ2tojyL0ZArzLhqDxhxuM1BUwyQMx-LRpPL1x4LsRI0z4gCu2Rc2typbQNH5Ri8zhv0ltmErfo8r6_wSyXvCA",
+          "rows": [
+            "TllYQwEA1GRpZDpwZWVyOjIuVno2TWt1ZU5jY0U2c0FkTUV3UXVIaThwYmVIZUVhSFVBNFROdWFnTTFFY3RpRXlCZy5FejZMU21XNlRrTk13bnhYbjlRM3NCc1NWbzVLejNrQk1hemVLellRQ2lKSzkzajhwLlNleUowSWpvaVpHMGlMQ0p6SWpwN0luVnlhU0k2SW1oMGRIQnpPaTh2YldWa2FXRjBiM0l1WlhoaGJYQnNaU0lzSW1FaU9sc2laR2xrWTI5dGJTOTJNaUpkTENKeUlqcGJYWDE5tl1pkrEt-zruSACu8jPQ0-EX5rMCgQUug9V00kTunDuqJyXoNBg9H_VKvXk3pU2LttdNzytvWqIaXl8rA6M6Cw"
+          ]
         }
       ]
     }

@@ -277,7 +277,7 @@ fn the_devices_body_of_the_sync_fixture_carries_a_list_that_verifies_under_its_d
 
 #[test]
 fn every_sync_item_of_the_fixture_has_a_known_type_and_a_unique_one() {
-    const KNOWN: [&str; 16] = [
+    const KNOWN: [&str; 18] = [
         "sent",
         "recv",
         "read",
@@ -294,6 +294,8 @@ fn every_sync_item_of_the_fixture_has_a_known_type_and_a_unique_one() {
         "answer",
         "tokens",
         "ring",
+        "closings-want",
+        "closings",
     ];
     let sync: Value = serde_json::from_str(SYNC).expect("the fixture is JSON");
     let items = sync["sync"]["body"]["items"].as_array().expect("items");
