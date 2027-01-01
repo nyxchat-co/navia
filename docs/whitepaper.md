@@ -28,7 +28,7 @@ This paper says how Nyx protects messages, what its servers can see, and where t
 
 - **No independent audit has taken place.** Nobody outside the team has reviewed the code or the cryptographic design. Read every claim here as the designers' own.
 - **The post-quantum ratchet is our own composition** of standard parts. No published proof covers it. Its recovery property is therefore stated as "designed to" throughout.
-- Nyx is launching. The apps are not yet in a store. Statements about iOS describe code that has not yet run on released hardware, and push to iOS is not enabled on the production servers at the time of writing.
+- The Android app is on Google Play and the iOS app is in the App Store.
 
 ### 1.2 Parts
 
@@ -487,7 +487,7 @@ The mediator does not know what a forward contains, so any frame to a DID that a
 
 - **Firebase Cloud Messaging (Android).** A data message, never a notification block, so Google never sees display text. Google sees the push token, the time, the priority, the lifetime, the collapse key and an opaque payload of constant size. It cannot tell a chat wake from a connection wake. It can tell a call from a message: a ring is sent with high priority and a lifetime of 30 seconds, a message wake with normal priority and a lifetime of 7 days.
 - **UnifiedPush (Android).** The user's own push app delivers the wake. The mediator encrypts it again with WebPush encryption (RFC 8291, `aes128gcm`) and signs a VAPID header (RFC 8292). The push app's server sees the phone's address, that it uses Nyx and when it is woken. The mediator learns which push server is used. Nyx never picks an installed push app by itself; it asks once, and remembers the approved app by the SHA-256 of its signing certificate.
-- **APNs (iOS).** The same sealed payload travels in an alert whose visible text is the neutral "New message", which the app's notification extension replaces on the device. Calls use a VoIP push. The sender is implemented on the mediator and is not enabled in production at the time of writing.
+- **APNs (iOS).** The same sealed payload travels in an alert whose visible text is the neutral "New message", which the app's notification extension replaces on the device. Calls use a VoIP push.
 
 ### 7.4 Push by privacy level
 
@@ -655,12 +655,12 @@ The app spends a token at the mediator to put a **mark** on one DID for the mont
 
 The app reaches the issuer through Tor first, then through bridges, then over the plain network. It presents one of three credentials:
 
-- **A voucher code.** The buyer's device makes a 128-bit code. Only its SHA-256 goes to the payment processor (Paddle) as a reference on the transaction, and the issuer credits that hash when the processor reports the payment. The issuer reads no e-mail, name, address or customer id from the processor's events. The open checkout route asks for a proof of work first: a nonce such that `SHA-256("nyx-voucher-pow/1" || hash || nonce)` has 22 leading zero bits by default.
+- **An activation code.** The buyer's page makes a 128-bit code. Only its SHA-256 goes to the payment processor (Polar) as a reference on the checkout, and the issuer credits that hash when the processor reports the payment. The issuer reads no e-mail, name, address or customer id from the processor's events. The open checkout route asks for a proof of work first: a nonce such that `SHA-256("nyx-voucher-pow/1" || hash || nonce)` has 22 leading zero bits by default.
 - **A Google Play purchase token** or **an App Store signed transaction.** The issuer asks the store what the purchase is worth at every issuance. The apps give no account or profile id to the billing flow.
 
 **Family plan.** A family subscription costs 39.99 euros a year and covers the payer and up to four members. The payer's app makes up to four member codes and registers their hashes with the issuer. A member code is a code credential that follows the payer's paid-through date. A family is issued at most five credentials a month, so replacing codes mints no more tokens.
 
-**What the issuer stores.** The SHA-256 of each credential, its kind, its paid-through date, the date of its last check with the store and a revoked flag; for each month issued, a hash of the request; and, for a voucher, the processor's transaction id next to the code hash, kept so that a refund can revoke the code. It also keeps the processor's event ids, to ignore a repeated event. It deletes a credential with its records 12 months after its paid-through date, and the request hashes and event ids older than 12 months. A family member code goes with its parent.
+**What the issuer stores.** The SHA-256 of each credential, its kind, its paid-through date, the date of its last check with the store and a revoked flag; for each month issued, a hash of the request; and, for an activation code, the processor's order id next to the code hash, kept so that a refund can revoke the code. It also keeps the processor's event ids, to ignore a repeated event. It deletes a credential with its records 12 months after its paid-through date, and the request hashes and event ids older than 12 months. A family member code goes with its parent.
 
 The issuer logs no credential, hash or address, and has no column for a DID or an address.
 
@@ -679,7 +679,7 @@ The issuer logs no credential, hash or address, and has no column for a DID or a
 - **Tokens are bearer instruments.** A modified client can fund any DID. The batch size and the cap of three batches a credential a month bound sharing, not secrecy.
 - If Tor is blocked and the plain network is used, the issuer's network sees the device's address for that request. The issuer does not log it.
 - The blind-signature library has no published audit. It is checked against the RFC 9474 and RFC 9578 test vectors.
-- **Status.** The purchase flows for Google Play and the App Store are built in both apps. They have not yet been run against a real store. The mediator does not refuse unfunded traffic until enforcement is switched on at launch.
+- **Status.** The purchase flows for Google Play and the App Store are built in both apps. They have not yet been run against a real store. The mediator refuses unfunded traffic only while payment enforcement is switched on.
 
 ## 12. Limits and known issues
 
@@ -730,8 +730,8 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 **Not built or not yet verified**
 
 22. The desktop app is a linked device: it needs a phone as the main device, and nothing wakes it while it is closed.
-23. Push to iOS is not enabled in production, and nothing has been verified on iOS hardware.
-24. Store purchases have not been run against a real store, and payment enforcement starts at launch.
+23. Push to iOS goes through Apple's push service only; there is no UnifiedPush there.
+24. Store purchases have not been run against a real store.
 25. Whistles over Tor have not been exercised on a public network end to end.
 26. The setup frames of section 4.6 leave on their own and can wake a phone: at most one profile per new contact and one group-info per new member, and `init`, `hello`, history resends, rosters, confirmations and `did-rebind`, and a device list in the two cases of section 15.2.
 
@@ -741,7 +741,7 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 
 ## 13. Open source and audit status
 
-- **Planned at launch:** the Android and iOS apps and navia under AGPL-3.0, and navia-didcomm (with navia-messaging) under Apache-2.0. They are not public at the time of writing.
+- **Published:** the Android and iOS apps and navia under AGPL-3.0, and navia-didcomm (with navia-messaging) under Apache-2.0.
 - **Closed:** the mediator, the organisation gateway, the token issuer and the deployment. What this paper says about them cannot be checked from source by an outside reader. The protocol limits what they are able to learn; sections 4, 9 and 11 say exactly how far.
 - **Audit:** none. An external review of the cryptography is planned. Until it is done, the hybrid ratchet's recovery property is a design goal, not a proven one.
 - **Interoperability testing:** the ratchet is exercised across its four runtimes (Rust, Kotlin, Swift and WebAssembly) in every ordered pair, through handshake, restore, reordered and duplicated messages, and epoch changes. This tests agreement between implementations, not the security of the design.
