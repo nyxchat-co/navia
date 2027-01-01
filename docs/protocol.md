@@ -1,6 +1,6 @@
 # Nyx Protocol Specification
 
-Version of 2026-12-12. It describes navia 6.9.0, navia-didcomm and navia-messaging 5.0.1, the
+Version of 2026-12-12. It describes navia 6.9.1, navia-didcomm and navia-messaging 5.0.1, the
 mediator 1.11.1 (payment marks as of 1.19.0, closed DIDs as of 1.27.0), the token issuer 0.4.0, ratchet envelope version 3,
 and the Android and iOS apps of the same date.
 

@@ -1,6 +1,6 @@
 # Desktop integration (JVM)
 
-How to put Navia 6.9.0 in a JVM desktop app on macOS, Windows or Linux. The calls are the ones of
+How to put Navia 6.9.1 in a JVM desktop app on macOS, Windows or Linux. The calls are the ones of
 the [API guide](API.md); only the packaging differs from [Android](ANDROID_INTEGRATION.md).
 
 ## Assets
@@ -9,12 +9,12 @@ Every release has these assets, next to `SHA256SUMS`:
 
 | Asset | Holds |
 |---|---|
-| `navia-desktop-6.9.0.jar` | `uniffi.navia_core` and `uniffi.navia_tor`, the Kotlin classes, compiled for Java 17. The same on every OS. |
-| `navia-natives-macos-arm64-6.9.0.zip` | the libraries and `nyx-pt` for Apple Silicon (macOS 12 and later) |
-| `navia-natives-macos-x64-6.9.0.zip` | the same for Intel Macs |
-| `navia-natives-windows-x64-6.9.0.zip` | the same for Windows 10 and later, x64 |
-| `navia-natives-linux-x64-6.9.0.zip` | the same for Linux x64, glibc 2.35 and later |
-| `navia-natives-linux-arm64-6.9.0.zip` | the same for Linux arm64, glibc 2.35 and later |
+| `navia-desktop-6.9.1.jar` | `uniffi.navia_core` and `uniffi.navia_tor`, the Kotlin classes, compiled for Java 17. The same on every OS. |
+| `navia-natives-macos-arm64-6.9.1.zip` | the libraries and `nyx-pt` for Apple Silicon (macOS 12 and later) |
+| `navia-natives-macos-x64-6.9.1.zip` | the same for Intel Macs |
+| `navia-natives-windows-x64-6.9.1.zip` | the same for Windows 10 and later, x64 |
+| `navia-natives-linux-x64-6.9.1.zip` | the same for Linux x64, glibc 2.35 and later |
+| `navia-natives-linux-arm64-6.9.1.zip` | the same for Linux arm64, glibc 2.35 and later |
 
 Each zip is flat: `libnavia_core` and `libnavia_tor` (`.dylib`, `.so`; `navia_core.dll` and
 `navia_tor.dll` on Windows), `nyx-pt` (`nyx-pt.exe`), `SHA256SUMS` over the files, `LICENSE`,
@@ -25,8 +25,8 @@ The call library is released apart, because it carries libwebrtc and is several 
 
 | Asset | Holds |
 |---|---|
-| `navia-call-6.9.0.jar` | `uniffi.navia_call`, the Kotlin classes of the call library, compiled for Java 17. The same on every OS. |
-| `navia-call-macos-arm64-6.9.0.zip`, `navia-call-macos-x64-6.9.0.zip`, `navia-call-windows-x64-6.9.0.zip`, `navia-call-linux-x64-6.9.0.zip`, `navia-call-linux-arm64-6.9.0.zip` | `libnavia_call` (`navia_call.dll` on Windows) for that platform, `SHA256SUMS`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and libwebrtc's own `libwebrtc-LICENSE.md` |
+| `navia-call-6.9.1.jar` | `uniffi.navia_call`, the Kotlin classes of the call library, compiled for Java 17. The same on every OS. |
+| `navia-call-macos-arm64-6.9.1.zip`, `navia-call-macos-x64-6.9.1.zip`, `navia-call-windows-x64-6.9.1.zip`, `navia-call-linux-x64-6.9.1.zip`, `navia-call-linux-arm64-6.9.1.zip` | `libnavia_call` (`navia_call.dll` on Windows) for that platform, `SHA256SUMS`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and libwebrtc's own `libwebrtc-LICENSE.md` |
 
 The jar and the zip of the call library go together and are loaded the way the others are, see Loading.
 
