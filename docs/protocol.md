@@ -1557,7 +1557,7 @@ inner `body` string unless noted. `?` marks an optional member.
 | `navia/1.0/did-rebind` | ratchet | `{"did", "rk"}` | 2.5 |
 | `navia/1.0/devices` | ratchet, quiet | `{"list", "bundles"}` | 7.6 |
 | `navia/1.0/spare` | ratchet, quiet | `{"otk", "kem", "caps"}` | 7.6 |
-| `navia/1.0/link`, `navia/1.0/link-accept` | ratchet, first frames of a link pair | `{"nonce", "name"}`; the answer adds `"platform"` | 7.6 |
+| `navia/1.0/link`, `navia/1.0/link-accept` | ratchet, first frames of a link pair | `{"nonce", "name"}`; the answer adds `"platform"` and `"closings"?` | 7.6 |
 | `navia/1.0/sync` | ratchet, link pair only | `{"items": [{"t", …}]}` | 7.7 |
 | `navia/1.0/group-invite` | ratchet | section 8 | |
 | `navia/1.0/group-invite-accept` | ratchet, pre-key | section 8 | |
@@ -1660,12 +1660,14 @@ mediator, that a device is running. Nyx therefore limits what leaves on its own.
   quiet control rows. They are held in the sender's durable outbox and sent behind the next frame
   that a person sent to the same root, like `profile`. A newer `devices` row replaces an older one
   still waiting. An account with one device sends no `devices` and no `spare` (7.6).
-- **A `devices` row goes ahead of that frame in two cases**, both below the Maximum level and
+- **A `devices` row goes ahead of that frame in three cases**, all below the Maximum level and
   never for a chat on a mailbox. A linked device asks for it (`announce`, 7.7) when it is about
   to write to or call a contact that may not know it. Or a message of a contact names an older
   list (`dl`, 7.6) and reached the mediator within 10 seconds of the main device's clock: the
-  list then goes right behind it, once for each recipient and list. Linking a device sends
-  nothing to any contact by itself.
+  list then goes right behind it, once for each recipient and list. Or a call `offer` less than
+  10 seconds old arrives from a device of a contact that is still owed the list. Linking or
+  removing a device sends nothing to any contact by itself, unless the person says that the
+  removed device was lost or stolen (7.6).
 - **`sync` items** leave behind a user frame or at connect. A `read` item never leaves alone
   (7.7).
 - **Setup frames are not held.** These leave on their own and can wake a phone: the `profile`
@@ -1759,7 +1761,7 @@ and the root (`verify_device_list` takes `expected_root` and refuses any other r
 and the claim logic belong to the caller, because the core stores none.
 
 **How a peer learns a list.** There are two ways. A list waits for a frame that leaves anyway,
-except in the two cases of 7.3.
+except in the cases of 7.3.
 
 - `navia/1.0/devices`, inner, sent by the main device to each device of each peer, quiet (7.3):
 
@@ -1798,42 +1800,53 @@ row. A linked device relays nothing. The relayed and the direct copy have the sa
 one message. Below the Maximum level the owed list leaves at once when the sender is online (7.3);
 at the Maximum level it waits for a frame of that chat.
 
-**Removing a device.** The main device signs the next version without the device and sends it
-quietly, behind its next frame to each contact, so two contacts do not see the change at the same
-moment. Removal is therefore not instant: a contact that the main device never writes to keeps
-sending to the removed device until it gets the new list. The quiet `devices` row also rides
-behind the main device's own receipts, which closes the gap at that contact's next message. It sends `sync unlink` to the device (7.7), which closes its own accounts (5.14) and wipes
-its data. Removal stops new messages to the device. It cannot erase what the device already holds.
+**Removing a device.** The main device signs the next version without the device and drops its
+sessions with the device's DIDs. The removal is stored whole, in one write, before anything is
+sent. The new lists are quiet: each goes behind the next frame to its contact, or ahead of it in
+the cases of 7.3, so two contacts do not see the change at the same moment. Removal is therefore
+not instant: a contact that the main device never writes to keeps sending to the removed device
+until it gets the new list, or learns that the device's DID is closed (below). The person may say,
+at the removal or later, that the device was lost or stolen. Then every contact is owed the list at
+once, which can wake its phone, and a chat on a mailbox gets it at that mailbox's next turn. The
+main device tells the removed device with `sync unlink` (7.7), owed over the link pair until the
+mediator takes it; the device closes its own accounts (5.14) and wipes its data. Removal stops new
+messages to the device. It cannot erase what the device already holds.
 
 **A move to the Maximum level.** A device linked below that level has a link pair that is no
 mailbox. When the account moves to Maximum, the main device asks the person first and then
 removes such a device. It can be linked again after the move.
 
-**Closings of a linked device.** A linked device signs the closing (5.15) of every DID it mints
-and gives it to the main device: for a device DID in the member `close` of its `device-keys` item,
-for its account DID and its link DID in a `closings` item (7.7). The main device checks each
-closing against the DID it was given for, keeps it in its encrypted database and never exports
-it, neither in a backup nor in the link snapshot. A device that has given one closing gives one
-with every DID: the main device refuses keys of it without a valid `close` and lists no such
-DID. When the main device holds no closing for a DID of a linked device, it asks with
-`closings-want`, at most once a day.
+**Closings of a linked device.** A linked device says in its `link-accept` that it gives closings
+(`"closings": true`). It signs the closing (5.15) of every DID it mints and gives it to the main
+device: for a device DID in the member `close` of its `device-keys` item, for its account DID and
+its link DID in a `closings` item (7.7). The main device checks each closing against the DID it was
+given for, keeps it in its encrypted database and never exports it, neither in a backup nor in the
+link snapshot. It never signs one for a DID of its own. A device that gives closings gives one with
+every DID: the main device refuses keys of it without a valid `close` and lists no such DID. When
+the main device holds no closing for a DID of a linked device, it asks with `closings-want`, at
+most once a day.
 
 Removing a device also presents its closings to the mediator (`did-close`, 5.15), each **only on
-the socket that already forwards to that DID**. Below the Maximum level that is the main
-account's socket, with the account DID of the removed device last. At the Maximum level a device
-DID is a mailbox (2.4): its closing goes on that chat's own mailbox link, never on the main
-socket, only when the user chose to cut the device off at once, and the chats are taken one at a
-time, 30 to 90 seconds apart, so that the mediator does not learn from one event that they are
-one person's. A closing stays owed until it is answered `ok`.
+the socket that already forwards to that DID**. The account DID of the removed device goes after
+the others and never alone. Below the Maximum level the socket is the main account's, for a link
+DID that is a mailbox too. At the Maximum level a DID that is a mailbox (2.4) is closed on that
+chat's own mailbox link, never on the main socket, and only when the person says the device was
+lost or stolen; the mailboxes are taken one at a time, 30 to 90 seconds apart, so that the mediator
+does not learn from one event that they are one person's. There the account DID goes only where
+another DID of the device goes on the main socket too, so the account of a device whose DIDs are
+all mailboxes stays open until the level is lowered. A closing the mediator did not take stays
+owed. One answered `ok` or `invalid` is kept and presented again about a week later.
 
-A removed device that connects afterwards gets `closed` (5.2). When the closing is its own, it
-wipes its data as for `unlink`. The mediator cannot make it wipe otherwise: only the main device
-was ever given that signature.
+A removed device that connects afterwards gets `closed` (5.2). When the closing is for the DID it
+has just authenticated as, it wipes its data as for `unlink`. The mediator cannot make it wipe
+otherwise: only the main device was ever given that signature.
 
 **A closed device of a contact.** A `gone` with `closed` for a device DID of a peer says that the
 device was cut off. The sender stops using it: it is sent nothing and its frames and call signals
 are dropped. This lasts until a list of that root is applied. The DID is not retired by it, so
-that list is not refused for naming it.
+that list is not refused for naming it. While a device stands as closed, a message to its root
+carries no `dl`, which makes the root owe its list again, and that list is applied even at the
+version already held.
 
 **Link code.** A device that wants to join shows this JSON as a QR code:
 
@@ -1848,7 +1861,7 @@ It is valid for 10 minutes. `rk` is the short bundle of 4.1, and the ML-KEM key 
 invite scanner and invite links refuse it. The main device refuses a `level` below the account's
 and a fifth linked device, and asks for the PIN before it acts. It then starts a session to the
 link DID and sends `navia/1.0/link` (`{"nonce", "name"}`) as the first frame; the new device
-answers with `navia/1.0/link-accept` (`{"nonce", "name", "platform"}`).
+answers with `navia/1.0/link-accept` (`{"nonce", "name", "platform", "closings": true}`).
 
 **Losing the main device.** A restore on a new phone (12) moves the main role, and the old phone keeps the root keys. The restored main device has new ratchet identity keys. Its `restored` `init` goes to every peer root and to every listed device of every peer, with the root's list in `devices`, and each device that accepts it starts a new list generation. From then on the old phone cannot change the list at that device silently: its sessions with the root are gone, the spares it holds are void, and a root signature alone applies no list. It can still send an `init` of its own. The peer reports that as a new device and clears the verified mark, as for an account with one device (2.3), and the owner's device answers the frames it can no longer read with an `init` and takes the root back. Until a peer device has accepted the restored `init`, the old phone still acts as the main device towards it. This is the same at every privacy level, and no `did-rebind` is run for it.
 
@@ -1876,7 +1889,7 @@ mailbox keeps times of its own (below). Fixtures: `sync_v1.json` in navia.
 | `local-delete` | any | `conv`, `ids` | delete for me |
 | `settings` | any | `rev`, `name`?, `name_rev`?, `level`?, `holds_unmoved`? | profile name, privacy level, defaults. `name_rev` is the profile revision of `name` and goes only with it. Only the device where the change was made owes `profile` to peers. A device never runs below the account's level. `holds_unmoved` comes only from the main device and only as `true`: at the Maximum level it keeps the report of a chat it has not moved to a mailbox yet (below) |
 | `picture` | any | `conv`?, `rev`, `jpeg`? | the account's own profile picture, or with `conv` the one chosen for that contact. `jpeg` is base64 of at most 32 768 bytes of JPEG; without it the picture is removed |
-| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`, `close`, `pad`?; `lists` | a new conversation or group and the keys and lists of linking (below). `close` is the b64url closing of `did` (7.6). `pad` is filler in a report of a mailbox (below) |
+| `contact`, `device-keys`, `lists` | `contact`: any; `device-keys`: linked, to main; `lists`: main | `rows`; `root`, `did`, `ik`, `bundles`, `close`, `mailbox`?, `pad`?; `lists` | a new conversation or group and the keys and lists of linking (below). `close` is the b64url closing of `did` (7.6). `mailbox` is `true` when `did` is a mailbox. `pad` is filler in a report of a mailbox (below) |
 | `closings-want` | main | none | asks a linked device for its closings |
 | `closings` | linked, to main | `account`, `link`, `rows` | the b64url closings (7.6) of the device's account DID, of its link DID of this pair and, in `rows`, of at most 64 of its device DIDs. A device with more sends more items. The answer to `closings-want` covers every DID it has. At the Maximum level an item that names a mailbox is filled with a member `pad` (a string of `0`) until its JSON is 32,768 bytes long |
 | `snapshot` | main | `id`, `seq`, `last`, `data` | a chunk of at most 32 KiB of the link archive. The data crosses three base64 layers (`data`, the inner message, the sealed frame), about 2.4 times in all: 32 KiB becomes about 78 KB, while 64 KiB (about 155 KB, more after padding to a size class and the forward wrapper) would sit too close to the 262,144-byte onion limit |
@@ -1988,8 +2001,8 @@ and whose main device has sent `holds_unmoved`, lets the person ask for one chat
 up there, after a warning. The device makes that chat's mailbox, reports it and opens it without
 the waits above, so the mediator can tell that the chats asked for belong to one person, and
 probably those the device set up by itself. Such a report is filled but keeps none of the times.
-The main device keeps the report of a chat it has not moved to a mailbox yet, and takes it once it
-has.
+The main device keeps a report that says `mailbox` for a chat it has not moved to a mailbox yet,
+and takes it once it has.
 
 **What stays per device:** ratchet sessions, push registration, PIN, duress PIN, hidden chats,
 notification settings, drafts, scheduled sends and whistles. Receipts go only to the device that
