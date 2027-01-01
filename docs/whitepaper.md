@@ -1,6 +1,6 @@
 # Nyx Security Whitepaper
 
-Version of 12 December 2026. It describes navia 6.9.0, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0, closed addresses as of 1.27.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
+Version of 12 December 2026. It describes navia 6.9.1, navia-didcomm 5.0.1, the mediator 1.11.1 (push retention and payment marks as of 1.20.0, closed addresses as of 1.27.0), the token issuer 0.4.0 and the Android and iOS apps built on them.
 
 This paper says how Nyx protects messages, what its servers can see, and where the protection stops. It is written for readers who want to check the claims against the code. Every statement was taken from the source. Where a statement is about a server whose source is not published, the paper says so.
 
@@ -712,7 +712,7 @@ In one place, the things Nyx does not do, does not yet have, or does by design i
 
 **Not built or not yet verified**
 
-22. No desktop app. Linked devices (section 15) exist in the protocol and in navia 6.9.0; the apps that use them come after.
+22. No desktop app. Linked devices (section 15) exist in the protocol and in navia 6.9.1; the apps that use them come after.
 23. Push to iOS is not enabled in production, and nothing has been verified on iOS hardware.
 24. Store purchases have not been run against a real store, and payment enforcement starts at launch.
 25. Whistles over Tor have not been exercised on a public network end to end.

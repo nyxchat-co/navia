@@ -1,6 +1,6 @@
 # Android integration
 
-How to put Navia 6.9.0 in a Kotlin app. For the calls themselves see the [API guide](API.md); for
+How to put Navia 6.9.1 in a Kotlin app. For the calls themselves see the [API guide](API.md); for
 what each exception means see [Error handling](ERROR_HANDLING.md).
 
 ## Install
@@ -9,10 +9,10 @@ Requirements: `minSdk` 23. The AAR carries `arm64-v8a` and `x86_64`.
 
 ```kotlin
 dependencies {
-    implementation("com.nyx:navia:6.9.0@aar")
+    implementation("com.nyx:navia:6.9.1@aar")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     // Snowflake and webtunnel bridges only (go-pt, a separate gomobile AAR):
-    implementation("com.nyx:navia-pt:6.9.0@aar")
+    implementation("com.nyx:navia-pt:6.9.1@aar")
 }
 ```
 
@@ -313,8 +313,8 @@ version, through the same repository:
 
 ```kotlin
 dependencies {
-    implementation("com.nyx:navia:6.9.0@aar")
-    implementation("com.nyx:navia-pt:6.9.0@aar")
+    implementation("com.nyx:navia:6.9.1@aar")
+    implementation("com.nyx:navia-pt:6.9.1@aar")
 }
 ```
 
