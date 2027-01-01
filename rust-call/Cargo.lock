@@ -1691,6 +1691,7 @@ dependencies = [
  "hmac",
  "livekit",
  "nokhwa",
+ "nokhwa-bindings-macos",
  "rand 0.8.8",
  "reqwest",
  "serde",

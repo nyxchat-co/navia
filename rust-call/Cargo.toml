@@ -36,6 +36,10 @@ uniffi = { version = "=0.28.3", default-features = false }
 zune-jpeg = "=0.5.15"
 nokhwa = { version = "=0.10.11", default-features = false, features = ["input-native"] }
 
+# nokhwa lists a Mac camera's formats only after it has set one, and it may pick one the camera refuses.
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa-bindings-macos = "=0.2.4"
+
 # The Rust KeyProviderOptions has no magic bytes, discard-when-not-ready or key size; patches/ adds them and
 # scripts/vendor.sh unpacks the three crates here with the patches applied (vendor/ is not committed).
 [target.'cfg(windows)'.dependencies]
