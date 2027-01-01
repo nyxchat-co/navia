@@ -18,12 +18,12 @@ path = "src/bin/diag-render.rs"
 [dependencies]
 # The age file is written here and not by the `age` crate, which adds a random "grease" stanza to
 # every file and so gives a different length each time (see src/seal.rs). Same primitives as age.
-x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
-chacha20poly1305 = "0.10"
-hkdf = "0.12"
-hmac = "0.12"
-sha2 = "0.10"
-base64 = "0.22"
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.11"
+hkdf = "0.13"
+hmac = "0.13"
+sha2 = "0.11"
+base64 = "0.23"
 getrandom = "0.2"
 zeroize.workspace = true
 
