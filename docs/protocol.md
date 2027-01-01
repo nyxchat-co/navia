@@ -1228,18 +1228,35 @@ closed DIDs need not have anything to do with the socket's account: the signatur
 authority. The answer gives one result for each closing, in order:
 
 ```json
-{ "type": "navia/1.0/did-closed", "body": { "request_id": "<id>", "results": ["ok", "invalid"] } }
+{ "type": "navia/1.0/did-closed",
+  "body": { "request_id": "<id>", "results": ["ok", "invalid", "later"], "retry_after_s": 1800 } }
 ```
 
-`invalid` means that the entry is not a closing: nothing was done for it. `ok` means that the
-DID is closed, and says nothing about whether it was bound. A store fault is `unavailable` with
-`retry_after_s`; closing is idempotent, and the client sends the frame again under a new id. An
-account may send 200 frames an hour (`rate_limited` beyond that).
+| Result | Meaning |
+|---|---|
+| `ok` | the DID is closed; says nothing about whether it was bound |
+| `invalid` | the entry is not a closing, or names an organisation's opener DID: nothing was done |
+| `later` | there is no room for its record now: nothing was done; present it again after `retry_after_s` |
+
+`retry_after_s` is in the body when a result is `later`. A store fault is `unavailable` with
+`retry_after_s` for the whole frame; closing is idempotent, and the client sends the frame
+again under a new id. An account may send 200 frames an hour (`rate_limited` beyond that).
+
+A DID that is closed already is `ok` again without counting against any limit but that of the
+frames. A client keeps its closings and may present them again later, on a slow timer, which
+closes a DID again if the mediator's store was restored from before its record.
+
+The records stay for ever, so new ones are limited, per hour: 2 000 from one account; of DIDs
+the mediator holds nothing for, 500 from one IPv4 address or IPv6 /64, 2 000 from one IPv6 /48,
+and 2 000 from the whole onion listener; and from 250 000 records on, none of such a DID is
+taken. A DID the mediator holds something for is held to the account's limit alone.
 
 For every closed DID the mediator first writes a record that it keeps for ever: a hash of the
-DID and the signature, without a time or an account. Then it removes what it holds for the DID:
-the binding; when the DID is an account, what the `last` page of 5.14 removes; when it is a
-mailbox, what `mailbox-close` removes. It ends the DID's socket. From then on:
+DID and the signature. No account and no time is written in it, though records made together lie
+together in the store. Then it removes what it holds for the DID: the binding; when the DID is
+an account, what the `last` page of 5.14 removes; when it is a mailbox, what `mailbox-close`
+removes. It ends the DID's socket; a socket the DID holds on another instance of the mediator
+is closed with 4002 at its next ping. From then on:
 
 | Request that names the closed DID | Answer |
 |---|---|
@@ -2642,3 +2659,5 @@ Version identifiers that appear on the wire or in key derivation:
 | Issuer records | deleted 12 months after the paid-through date |
 | Account close: DIDs per page / frames an hour | 64 / 200 |
 | Closings: per frame / frames an hour | 64 / 200 |
+| New closing records an hour: per account / per address / per /48 / onion listener | 2 000 / 500 / 2 000 / 2 000 |
+| Closing records from which none of an unknown DID is taken | 250 000 |

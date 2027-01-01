@@ -261,7 +261,7 @@ Do not read this paper as claiming that the mediator cannot learn the contact gr
 | Push registration: push token or endpoint and a device push key, both sealed; the DID and the token are indexed only as keyed HMACs | Until replaced; purged after 90 days without refresh |
 | Per-DID attributes: wake types and "callable" in clear, the DID's class sealed, a call verifier | Purged after 90 days without refresh |
 | The highest device epoch per account | 90 days after the last authentication |
-| A closed DID: a hash of it and its signed closing, with no account and no time | For ever, so that the DID cannot be used again |
+| A closed DID: a hash of it and its signed closing, with no account and no time written | For ever, so that the DID cannot be used again |
 | Rate-limit and byte-budget counters of an account, named by a keyed hash under a key held in memory | Up to 26 hours. Counters of wakes: 48 hours |
 | Address-quota counters, named by a hash of the client address under a key held in memory | Up to 26 hours |
 | The ML-KEM public key of a pending invite, named by a keyed hash of its DID | 26 hours |
@@ -799,7 +799,7 @@ A mediator that is malicious while it runs can pair your devices by timing: one 
 
 Removing a device is quiet: the main device signs a new list without it, and contacts get it behind your next message and behind the main device's own receipts. A contact you never write to keeps sending to the removed device until it gets the new list, unless the device is cut off as below. The removed device is told to close its accounts and wipe itself.
 
-The main device can also cut the removed device off at the mediator. When a linked device creates an address, it signs one statement with that address's own key, "this address is closed for ever", and gives it to the main device. The statement lets its holder close that address and do nothing else. On removal the main device presents these statements, each only over a connection that already sends to that address. The mediator closes the address, deletes what waits for it, refuses it from then on, and keeps a hash of it with the statement: no account, no time, nothing that links one closed address to another. At the Maximum level this happens only if you ask for it, because closing several chats' addresses lets the mediator infer that those chats are one person's.
+The main device can also cut the removed device off at the mediator. When a linked device creates an address, it signs one statement with that address's own key, "this address is closed for ever", and gives it to the main device. The statement lets its holder close that address and do nothing else. On removal the main device presents these statements, each only over a connection that already sends to that address. The mediator closes the address, deletes what waits for it, refuses it from then on, and keeps a hash of it with the statement. No account and no time is written, though records made together lie together in its store. At the Maximum level this happens only if you ask for it, because closing several chats' addresses lets the mediator infer that those chats are one person's.
 
 Removal stops new messages to the device. It cannot erase what that device already holds. The addresses of a device that was not cut off and never connects again lapse after 90 days.
 
