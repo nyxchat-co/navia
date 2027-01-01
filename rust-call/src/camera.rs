@@ -108,21 +108,51 @@ fn open_format(index: CameraIndex) -> Result<Device, CallError> {
     Device::new(index, exact).map_err(|_| CallError::Camera)
 }
 
-/// The camera `index`, set to its [`best_format`], or to the one it opens with when it refuses that.
+/// The camera `index`, set to its [`best_format`], or back to the one it opens with when it refuses that.
 #[cfg(not(target_os = "macos"))]
 fn open_format(index: CameraIndex) -> Result<Device, CallError> {
     let any = RequestedFormat::with_formats(RequestedFormatType::None, &DECODABLE);
     let mut device = Device::new(index, any).map_err(|_| CallError::Camera)?;
-    let formats = device.compatible_camera_formats().unwrap_or_default();
-    if let Some(best) = best_format(&formats) {
-        let exact = RequestedFormat::with_formats(RequestedFormatType::Exact(best), &DECODABLE);
-        let _ = device.set_camera_requset(exact);
+    let opened = device.camera_format();
+    if let Some(best) = best_format(&listed(&mut device)) {
+        // A Linux camera keeps a rate that nokhwa refused after it was set, and then does not open again
+        if set_format(&mut device, best).is_err() {
+            let _ = set_format(&mut device, opened);
+        }
     }
     Ok(device)
 }
 
+/// What the camera offers in each format of [`DECODABLE`]. nokhwa's list of everything ends on Windows after two pixel formats,
+/// which can leave out MJPEG.
+#[cfg(not(target_os = "macos"))]
+fn listed(device: &mut Device) -> Vec<CameraFormat> {
+    let mut formats = Vec::new();
+    for format in DECODABLE {
+        for (resolution, rates) in device
+            .compatible_list_by_resolution(format)
+            .unwrap_or_default()
+        {
+            formats.extend(
+                rates
+                    .into_iter()
+                    .map(|fps| CameraFormat::new(resolution, format, fps)),
+            );
+        }
+    }
+    formats
+}
+
+/// Deprecated for a request that nokhwa checks against the list that ends too early, see [`listed`].
+#[cfg(not(target_os = "macos"))]
+#[allow(deprecated)]
+fn set_format(device: &mut Device, format: CameraFormat) -> Result<(), nokhwa::NokhwaError> {
+    device.set_camera_format(format)
+}
+
 /// The last of `formats` for each resolution. nokhwa sets the last format of a resolution on a Mac, whatever its rate, and accepts
 /// only a format's highest rate, which it lists last; a rate that the format lacks raises an exception that ends the process.
+/// MJPEG is left out: nokhwa would ask for it as the format of the pictures, which AVFoundation does not promise to give.
 #[cfg(target_os = "macos")]
 fn settable(formats: &[CameraFormat]) -> Vec<CameraFormat> {
     formats
@@ -132,6 +162,7 @@ fn settable(formats: &[CameraFormat]) -> Vec<CameraFormat> {
             formats[i + 1..]
                 .iter()
                 .all(|later| later.resolution() != f.resolution())
+                && f.format() != FrameFormat::MJPEG
         })
         .map(|(_, f)| *f)
         .collect()
@@ -294,14 +325,15 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_mac_camera_is_set_to_the_last_format_of_a_resolution() {
-        use FrameFormat::YUYV;
+        use FrameFormat::{MJPEG, YUYV};
         let formats = [
             format(1280, 720, YUYV, 15),
             format(1280, 720, YUYV, 30),
             format(640, 480, YUYV, 30),
             format(1280, 720, YUYV, 10),
+            format(1920, 1080, MJPEG, 30),
         ];
-        assert_eq!(settable(&formats), formats[2..]);
+        assert_eq!(settable(&formats), formats[2..4]);
     }
 
     /// `cargo test -- --ignored the_first_camera` on a machine with a camera: nothing else shows what a real one delivers.
